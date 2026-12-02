@@ -136,11 +136,13 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
     if ( item instanceof ObjectValue<?> ) {
       return ( (ObjectValue<?>) item ).getObject();
     }
-    if ( !( item instanceof AtomicValue ) ) {
-      return item;
+    if ( item instanceof AtomicValue ) {
+      return convertAtomicValue( (AtomicValue) item );
     }
+    return item;
+  }
 
-    AtomicValue atomicValue = (AtomicValue) item;
+  private static Object convertAtomicValue( final AtomicValue atomicValue ) {
     BuiltInAtomicType primitiveType = atomicValue.getPrimitiveType();
     if ( primitiveType == BuiltInAtomicType.BOOLEAN ) {
       return Boolean.valueOf( ( (BooleanValue) atomicValue ).getBooleanValue() );
@@ -149,12 +151,7 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
       return ( (DecimalValue) atomicValue ).getDecimalValue();
     }
     if ( primitiveType == BuiltInAtomicType.INTEGER ) {
-      BigInteger integerValue = ( (IntegerValue) atomicValue ).asBigInteger();
-      if ( integerValue.compareTo( BigInteger.valueOf( Long.MIN_VALUE ) ) >= 0
-          && integerValue.compareTo( BigInteger.valueOf( Long.MAX_VALUE ) ) <= 0 ) {
-        return Long.valueOf( integerValue.longValue() );
-      }
-      return integerValue;
+      return convertIntegerValue( (IntegerValue) atomicValue );
     }
     if ( primitiveType == BuiltInAtomicType.DOUBLE ) {
       return Double.valueOf( ( (DoubleValue) atomicValue ).getDoubleValue() );
@@ -165,13 +162,16 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
     if ( primitiveType == BuiltInAtomicType.DATE_TIME || primitiveType == BuiltInAtomicType.DATE ) {
       return ( (CalendarValue) atomicValue ).getCalendar().getTime();
     }
-    if ( primitiveType == BuiltInAtomicType.BASE64_BINARY ) {
-      return atomicValue.getStringValue();
-    }
-    if ( primitiveType == BuiltInAtomicType.HEX_BINARY ) {
-      return atomicValue.getStringValue();
-    }
     return atomicValue.getStringValue();
+  }
+
+  private static Number convertIntegerValue( final IntegerValue integerValue ) {
+    BigInteger value = integerValue.asBigInteger();
+    if ( value.compareTo( BigInteger.valueOf( Long.MIN_VALUE ) ) >= 0
+        && value.compareTo( BigInteger.valueOf( Long.MAX_VALUE ) ) <= 0 ) {
+      return Long.valueOf( value.longValue() );
+    }
+    return value;
   }
 
   /*

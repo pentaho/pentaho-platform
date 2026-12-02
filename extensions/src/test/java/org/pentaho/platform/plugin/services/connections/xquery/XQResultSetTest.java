@@ -52,14 +52,14 @@ import static org.mockito.Mockito.when;
 public class XQResultSetTest {
 
   @Test
-  public void testConvertToJavaPreservesNodeInfo() throws Exception {
+  public void testConvertToJavaPreservesNodeInfo() {
     NodeInfo node = mock( NodeInfo.class );
 
     assertSame( node, XQResultSet.convertToJava( node ) );
   }
 
   @Test
-  public void testConvertToJavaUnwrapsVirtualNode() throws Exception {
+  public void testConvertToJavaUnwrapsVirtualNode() {
     VirtualNode node = mock( VirtualNode.class );
     NodeInfo underlyingNode = mock( NodeInfo.class );
     when( node.getUnderlyingNode() ).thenReturn( underlyingNode );
@@ -68,7 +68,7 @@ public class XQResultSetTest {
   }
 
   @Test
-  public void testConvertToJavaUnwrapsNestedVirtualNode() throws Exception {
+  public void testConvertToJavaUnwrapsNestedVirtualNode() {
     VirtualNode outer = mock( VirtualNode.class );
     VirtualNode inner = mock( VirtualNode.class );
     NodeInfo underlyingNode = mock( NodeInfo.class );
@@ -79,14 +79,14 @@ public class XQResultSetTest {
   }
 
   @Test
-  public void testConvertToJavaUnwrapsObjectValue() throws Exception {
+  public void testConvertToJavaUnwrapsObjectValue() {
     Object value = new Object();
 
     assertSame( value, XQResultSet.convertToJava( new ObjectValue<Object>( value ) ) );
   }
 
   @Test
-  public void testConvertToJavaConvertsNumericValues() throws Exception {
+  public void testConvertToJavaConvertsNumericValues() {
     assertEquals( new BigDecimal( "12.34" ), XQResultSet.convertToJava( new BigDecimalValue( new BigDecimal( "12.34" ) ) ) );
     assertEquals( Long.valueOf( 42 ), XQResultSet.convertToJava( new Int64Value( 42 ) ) );
     assertEquals( Long.valueOf( Long.MIN_VALUE ), XQResultSet.convertToJava( new Int64Value( Long.MIN_VALUE ) ) );
@@ -100,12 +100,12 @@ public class XQResultSetTest {
   }
 
   @Test
-  public void testConvertToJavaConvertsBooleanValue() throws Exception {
+  public void testConvertToJavaConvertsBooleanValue() {
     assertEquals( Boolean.TRUE, XQResultSet.convertToJava( BooleanValue.TRUE ) );
   }
 
   @Test
-  public void testConvertToJavaConvertsOtherAtomicValuesToStrings() throws Exception {
+  public void testConvertToJavaConvertsOtherAtomicValuesToStrings() {
     assertEquals( "value", XQResultSet.convertToJava( new StringValue( "value" ) ) );
   }
 
