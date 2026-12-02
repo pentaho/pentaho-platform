@@ -18,8 +18,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
-import java.util.Calendar;
-import java.util.GregorianCalendar;
+import java.time.Instant;
+import java.util.Date;
 import java.util.Properties;
 
 import net.sf.saxon.query.StaticQueryContext;
@@ -98,14 +98,39 @@ public class XQueryIT extends BaseTest {
   public void testExecuteScalarQuery() throws Exception {
     XQConnection connection = new XQConnection();
     IPentahoResultSet data = connection.executeQuery(
-        "(true(), xs:decimal(\"1.25\"), 42, xs:double(\"2.5\"), xs:date(\"2024-01-02\"))" );
+        "(true(), xs:decimal(\"1.25\"), 42, xs:double(\"2.5\"), xs:date(\"2024-01-02\"), "
+            + "xs:unsignedLong(\"18446744073709551615\"), xs:base64Binary(\"AQID\"), "
+            + "xs:hexBinary(\"0A0B\"), xs:string(\"text\"))" );
 
-    assertEquals( 5, data.getRowCount() );
+    assertEquals( 9, data.getRowCount() );
     assertEquals( "true", data.getValueAt( 0, 0 ) );
     assertEquals( "1.25", data.getValueAt( 1, 0 ) );
     assertEquals( "42", data.getValueAt( 2, 0 ) );
     assertEquals( "2.5", data.getValueAt( 3, 0 ) );
-    assertEquals( new GregorianCalendar( 2024, Calendar.JANUARY, 2 ).getTime().toString(), data.getValueAt( 4, 0 ) );
+    assertEquals( Date.from( Instant.parse( "2024-01-02T00:00:00Z" ) ).toString(), data.getValueAt( 4, 0 ) );
+    assertEquals( "18446744073709551615", data.getValueAt( 5, 0 ) );
+    assertEquals( "AQID", data.getValueAt( 6, 0 ) );
+    assertEquals( "0A0B", data.getValueAt( 7, 0 ) );
+    assertEquals( "text", data.getValueAt( 8, 0 ) );
+  }
+
+  public void testMixedNodeAndScalarResults() throws Exception {
+    XQConnection connection = new XQConnection();
+    IPentahoResultSet data = connection.executeQuery( "(" + TEST_QUERY + ", true())" );
+
+    assertEquals( 5, data.getRowCount() );
+    assertEquals( 5, data.getColumnCount() );
+    assertEquals( "title", data.getMetaData().getColumnHeaders()[0][0] );
+    assertEquals( "Default Column", data.getMetaData().getColumnHeaders()[0][4] );
+    assertEquals( "Everyday Italian", data.getValueAt( 0, 0 ) );
+    assertEquals( "", data.getValueAt( 0, 4 ) );
+    assertEquals( "true", data.getValueAt( 4, 4 ) );
+
+    data = connection.executeQuery( "(true(), " + TEST_QUERY + ")" );
+    assertEquals( 5, data.getRowCount() );
+    assertEquals( "Default Column", data.getMetaData().getColumnHeaders()[0][4] );
+    assertEquals( "true", data.getValueAt( 0, 4 ) );
+    assertEquals( "Everyday Italian", data.getValueAt( 1, 0 ) );
   }
 
   public void testGetDataRow() throws Exception {

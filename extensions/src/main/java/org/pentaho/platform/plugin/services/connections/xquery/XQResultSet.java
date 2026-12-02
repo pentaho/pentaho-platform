@@ -26,14 +26,12 @@ import net.sf.saxon.tree.wrapper.VirtualNode;
 import net.sf.saxon.type.BuiltInAtomicType;
 import net.sf.saxon.type.Type;
 import net.sf.saxon.value.AtomicValue;
-import net.sf.saxon.value.Base64BinaryValue;
 import net.sf.saxon.value.BooleanValue;
 import net.sf.saxon.value.CalendarValue;
 import net.sf.saxon.value.DecimalValue;
 import net.sf.saxon.value.DoubleValue;
 import net.sf.saxon.value.FloatValue;
-import net.sf.saxon.value.HexBinaryValue;
-import net.sf.saxon.value.NumericValue;
+import net.sf.saxon.value.IntegerValue;
 import net.sf.saxon.value.ObjectValue;
 import org.apache.commons.collections.OrderedMap;
 import org.apache.commons.collections.map.ListOrderedMap;
@@ -46,6 +44,7 @@ import org.pentaho.commons.connection.memory.MemoryMetaData;
 import org.pentaho.commons.connection.memory.MemoryResultSet;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -126,7 +125,7 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
     return rtn;
   }
 
-  static Object convertToJava( final Item item ) throws XPathException {
+  static Object convertToJava( final Item item ) {
     if ( item instanceof NodeInfo ) {
       Object node = item;
       while ( node instanceof VirtualNode ) {
@@ -134,8 +133,8 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
       }
       return node;
     }
-    if ( item instanceof ObjectValue ) {
-      return ( (ObjectValue) item ).getObject();
+    if ( item instanceof ObjectValue<?> ) {
+      return ( (ObjectValue<?>) item ).getObject();
     }
     if ( !( item instanceof AtomicValue ) ) {
       return item;
@@ -150,7 +149,12 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
       return ( (DecimalValue) atomicValue ).getDecimalValue();
     }
     if ( primitiveType == BuiltInAtomicType.INTEGER ) {
-      return Long.valueOf( ( (NumericValue) atomicValue ).longValue() );
+      BigInteger integerValue = ( (IntegerValue) atomicValue ).asBigInteger();
+      if ( integerValue.compareTo( BigInteger.valueOf( Long.MIN_VALUE ) ) >= 0
+          && integerValue.compareTo( BigInteger.valueOf( Long.MAX_VALUE ) ) <= 0 ) {
+        return Long.valueOf( integerValue.longValue() );
+      }
+      return integerValue;
     }
     if ( primitiveType == BuiltInAtomicType.DOUBLE ) {
       return Double.valueOf( ( (DoubleValue) atomicValue ).getDoubleValue() );
@@ -162,10 +166,10 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
       return ( (CalendarValue) atomicValue ).getCalendar().getTime();
     }
     if ( primitiveType == BuiltInAtomicType.BASE64_BINARY ) {
-      return ( (Base64BinaryValue) atomicValue ).getBinaryValue();
+      return atomicValue.getStringValue();
     }
     if ( primitiveType == BuiltInAtomicType.HEX_BINARY ) {
-      return ( (HexBinaryValue) atomicValue ).getBinaryValue();
+      return atomicValue.getStringValue();
     }
     return atomicValue.getStringValue();
   }

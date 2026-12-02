@@ -44,6 +44,7 @@ public class XQMetaData extends AbstractPentahoMetaData {
   public XQMetaData( final XQConnection xqConnection, final Iterator iter ) {
     this.connection = xqConnection;
     List headers = new ArrayList();
+    boolean hasDefaultColumn = false;
     while ( iter.hasNext() ) {
       rowCount++;
       Object obj = iter.next();
@@ -68,9 +69,14 @@ public class XQMetaData extends AbstractPentahoMetaData {
             headers.add( value );
           }
         }
+      } else {
+        hasDefaultColumn = true;
       }
     }
     if ( headers.size() > 0 ) {
+      if ( hasDefaultColumn && !headers.contains( DEFAULT_COLUMN_NAME ) ) {
+        headers.add( DEFAULT_COLUMN_NAME );
+      }
       columnHeaders = new Object[1][headers.size()];
       Iterator headerIter = headers.iterator();
       int i = 0;
