@@ -12,9 +12,15 @@
 
 package org.pentaho.platform.plugin.services.connections.xquery;
 
+import net.sf.saxon.om.AxisInfo;
 import net.sf.saxon.om.Item;
 import net.sf.saxon.om.NodeInfo;
+import net.sf.saxon.om.SequenceIterator;
+import net.sf.saxon.query.DynamicQueryContext;
+import net.sf.saxon.query.XQueryExpression;
+import net.sf.saxon.tree.iter.AxisIterator;
 import net.sf.saxon.tree.wrapper.VirtualNode;
+import net.sf.saxon.type.Type;
 import net.sf.saxon.value.Base64BinaryValue;
 import net.sf.saxon.value.BigDecimalValue;
 import net.sf.saxon.value.BigIntegerValue;
@@ -36,7 +42,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Date;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -60,6 +68,17 @@ public class XQResultSetTest {
   }
 
   @Test
+  public void testConvertToJavaUnwrapsNestedVirtualNode() throws Exception {
+    VirtualNode outer = mock( VirtualNode.class );
+    VirtualNode inner = mock( VirtualNode.class );
+    NodeInfo underlyingNode = mock( NodeInfo.class );
+    when( outer.getUnderlyingNode() ).thenReturn( inner );
+    when( inner.getUnderlyingNode() ).thenReturn( underlyingNode );
+
+    assertSame( underlyingNode, XQResultSet.convertToJava( outer ) );
+  }
+
+  @Test
   public void testConvertToJavaUnwrapsObjectValue() throws Exception {
     Object value = new Object();
 
@@ -70,8 +89,12 @@ public class XQResultSetTest {
   public void testConvertToJavaConvertsNumericValues() throws Exception {
     assertEquals( new BigDecimal( "12.34" ), XQResultSet.convertToJava( new BigDecimalValue( new BigDecimal( "12.34" ) ) ) );
     assertEquals( Long.valueOf( 42 ), XQResultSet.convertToJava( new Int64Value( 42 ) ) );
-    BigInteger largeInteger = new BigInteger( "9223372036854775808" );
-    assertEquals( largeInteger, XQResultSet.convertToJava( new BigIntegerValue( largeInteger ) ) );
+    assertEquals( Long.valueOf( Long.MIN_VALUE ), XQResultSet.convertToJava( new Int64Value( Long.MIN_VALUE ) ) );
+    assertEquals( Long.valueOf( Long.MAX_VALUE ), XQResultSet.convertToJava( new Int64Value( Long.MAX_VALUE ) ) );
+    BigInteger largePositive = BigInteger.valueOf( Long.MAX_VALUE ).add( BigInteger.ONE );
+    assertEquals( largePositive, XQResultSet.convertToJava( new BigIntegerValue( largePositive ) ) );
+    BigInteger largeNegative = BigInteger.valueOf( Long.MIN_VALUE ).subtract( BigInteger.ONE );
+    assertEquals( largeNegative, XQResultSet.convertToJava( new BigIntegerValue( largeNegative ) ) );
     assertEquals( Double.valueOf( 1.5D ), XQResultSet.convertToJava( new DoubleValue( 1.5D ) ) );
     assertEquals( Float.valueOf( 1.5F ), XQResultSet.convertToJava( new FloatValue( 1.5F ) ) );
   }
@@ -105,5 +128,56 @@ public class XQResultSetTest {
     Item item = mock( Item.class );
 
     assertSame( item, XQResultSet.convertToJava( item ) );
+  }
+
+  @Test
+  public void testEvaluatePreservesNodesAndDecodesMixedSequence() throws Exception {
+    NodeInfo bookNode = nodeWithElement( "title", "Everyday Italian" );
+    XQueryExpression exp = mock( XQueryExpression.class );
+    DynamicQueryContext dynamicContext = mock( DynamicQueryContext.class );
+    SequenceIterator iterator = mock( SequenceIterator.class );
+    when( exp.iterator( dynamicContext ) ).thenReturn( iterator );
+    when( iterator.next() ).thenReturn( bookNode, BooleanValue.TRUE, null );
+
+    XQResultSet resultSet = new XQResultSet( null, exp, dynamicContext, null );
+
+    assertEquals( 2, resultSet.getRowCount() );
+    assertEquals( 2, resultSet.getColumnCount() );
+    assertArrayEquals( new Object[] { "title", XQMetaData.DEFAULT_COLUMN_NAME },
+        resultSet.getMetaData().getColumnHeaders()[0] );
+    assertArrayEquals( new Object[] { "Everyday Italian", "" }, resultSet.next() );
+    assertArrayEquals( new Object[] { "", "true" }, resultSet.next() );
+    assertNull( resultSet.next() );
+  }
+
+  @Test
+  public void testEvaluateRespectsMaxRows() throws Exception {
+    XQConnection connection = mock( XQConnection.class );
+    when( connection.getMaxRows() ).thenReturn( 1 );
+    XQueryExpression exp = mock( XQueryExpression.class );
+    DynamicQueryContext dynamicContext = mock( DynamicQueryContext.class );
+    SequenceIterator iterator = mock( SequenceIterator.class );
+    when( exp.iterator( dynamicContext ) ).thenReturn( iterator );
+    when( iterator.next() ).thenReturn( new Int64Value( 1 ), new Int64Value( 2 ), null );
+
+    XQResultSet resultSet = new XQResultSet( connection, exp, dynamicContext, null );
+
+    assertEquals( 1, resultSet.getRowCount() );
+    assertArrayEquals( new Object[] { "1" }, resultSet.next() );
+    assertNull( resultSet.next() );
+  }
+
+  private NodeInfo nodeWithElement( String name, String value ) {
+    NodeInfo node = mock( NodeInfo.class );
+    NodeInfo child = mock( NodeInfo.class );
+    when( child.getNodeKind() ).thenReturn( (int) Type.ELEMENT );
+    when( child.getDisplayName() ).thenReturn( name );
+    when( child.getStringValue() ).thenReturn( value );
+    when( node.iterateAxis( AxisInfo.DESCENDANT ) ).thenAnswer( invocation -> {
+      AxisIterator axis = mock( AxisIterator.class );
+      when( axis.next() ).thenReturn( child, (NodeInfo) null );
+      return axis;
+    } );
+    return node;
   }
 }
