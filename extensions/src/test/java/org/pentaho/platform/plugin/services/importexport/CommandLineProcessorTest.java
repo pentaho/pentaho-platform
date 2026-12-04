@@ -18,10 +18,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.concurrent.atomic.AtomicReference;
 
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.Invocation;
@@ -46,6 +48,9 @@ import org.junit.FixMethodOrder;
 
 import org.mockito.MockedStatic;
 import org.pentaho.platform.engine.core.output.MultiOutputStream;
+import org.pentaho.platform.plugin.services.importer.PlatformImportException;
+import org.pentaho.platform.plugin.services.messages.Messages;
+import org.pentaho.platform.util.messages.LocaleHelper;
 import org.pentaho.platform.plugin.services.importexport.CommandLineProcessor.RequestType;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -150,6 +155,98 @@ public class CommandLineProcessorTest extends Assert {
   }
 
   @Test
+  public void describeThrowableStopsAtCircularCauseChain() throws Exception {
+    CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "restore", null );
+    Throwable first = new RuntimeException( "first" );
+    Throwable second = new RuntimeException( "second", first );
+    first.initCause( second );
+
+    assertEquals( "RuntimeException: first -> RuntimeException: second",
+      commandLineProcessor.describeThrowable( first ) );
+  }
+
+  // region BISERVER-15532 - HTTP 500 reporting for --restore
+
+  private Response mockServerErrorResponse( MediaType mediaType, String body ) {
+    Response response = mock( Response.class );
+    when( response.getStatus() ).thenReturn( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode() );
+    when( response.hasEntity() ).thenReturn( true );
+    when( response.getMediaType() ).thenReturn( mediaType );
+    when( response.readEntity( String.class ) ).thenReturn( body );
+    return response;
+  }
+
+  @Test
+  public void logResponseMessageAppendsCuratedPlainTextServerError() throws ParseException {
+    CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "restore", null );
+    Response response = mockServerErrorResponse( MediaType.TEXT_PLAIN_TYPE, "the HTTP session expired" );
+
+    commandLineProcessor.logResponseMessage( null, "/tmp/backup.zip", response, RequestType.RESTORE );
+
+    String console = CONSOLE_BUFFER.toString();
+    assertTrue( console.contains( "the HTTP session expired" ) );
+    assertTrue( console.contains( "did not complete successfully" ) );
+  }
+
+  @Test
+  public void logResponseMessageAppendsCuratedPlainTextServerErrorWithCharset() throws ParseException {
+    CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "restore", null );
+    Response response =
+      mockServerErrorResponse( MediaType.TEXT_PLAIN_TYPE.withCharset( "UTF-8" ), "the HTTP session expired" );
+
+    commandLineProcessor.logResponseMessage( null, "/tmp/backup.zip", response, RequestType.RESTORE );
+
+    String console = CONSOLE_BUFFER.toString();
+    assertTrue( console.contains( "the HTTP session expired" ) );
+    assertTrue( console.contains( "did not complete successfully" ) );
+  }
+
+  @Test
+  public void logResponseMessageDropsContainerRenderedErrorPage() throws ParseException {
+    CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "restore", null );
+    Response response =
+      mockServerErrorResponse( MediaType.TEXT_HTML_TYPE, "<html><body><h1>HTTP Status 500</h1></body></html>" );
+
+    commandLineProcessor.logResponseMessage( null, "/tmp/backup.zip", response, RequestType.RESTORE );
+
+    String console = CONSOLE_BUFFER.toString();
+    assertFalse( console.contains( "<html>" ) );
+    assertFalse( console.contains( "HTTP Status 500" ) );
+    assertFalse( console.contains( "The server reported the following error" ) );
+    assertTrue( console.contains( "The server did not report a reason" ) );
+  }
+
+  @Test
+  public void logResponseMessageReportsServerErrorWithoutBody() throws ParseException {
+    CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "restore", null );
+    Response response = mock( Response.class );
+    when( response.getStatus() ).thenReturn( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode() );
+    when( response.hasEntity() ).thenReturn( false );
+
+    commandLineProcessor.logResponseMessage( null, "/tmp/backup.zip", response, RequestType.RESTORE );
+
+    assertTrue( CONSOLE_BUFFER.toString().contains( "The server did not report a reason" ) );
+  }
+
+  @Test
+  public void logResponseMessageKeepsDatasourceDetailOnImportServerError() throws ParseException {
+    // A datasource import failure is reported as HTTP 500 by data-access (see ResourceUtil and MetadataResource), and
+    // its body carries the PlatformImportException status code. That diagnosis must survive the 500 handling.
+    CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "i", null );
+    Response response = mockServerErrorResponse( MediaType.TEXT_PLAIN_TYPE,
+      String.valueOf( PlatformImportException.PUBLISH_DATASOURCE_ERROR ) );
+
+    commandLineProcessor.logResponseMessage( null, "/public", response, RequestType.IMPORT );
+
+    String console = CONSOLE_BUFFER.toString();
+    assertTrue( console.contains( Messages.getInstance()
+      .getString( "CommandLineProcessor.DATASOURCE_IMPORT_CONNECTION_ERROR" ) ) );
+    assertFalse( console.contains( "The server did not report a reason" ) );
+  }
+
+  // endregion
+
+  @Test
   public void get002PrintHelpTest() throws IllegalAccessException {
     CommandLineProcessor.printHelp();
 
@@ -239,6 +336,66 @@ public class CommandLineProcessorTest extends Assert {
   }
 
   @Test
+  public void restoreReportsNotStartedWhenServerUnreachableBeforeSubmission() throws Exception {
+    String log = runRestoreWithConnectionFailure( false );
+    assertTrue( log, log.contains( "CommandLineProcessor.ERROR_0015" ) );
+    assertFalse( log, log.contains( "CommandLineProcessor.ERROR_0013" ) );
+    assertTrue( log, log.contains( "Connection refused" ) );
+  }
+
+  @Test
+  public void restoreReportsUnknownOutcomeWhenConnectionLostAfterSubmission() throws Exception {
+    String log = runRestoreWithConnectionFailure( true );
+    assertTrue( log, log.contains( "CommandLineProcessor.ERROR_0013" ) );
+    assertFalse( log, log.contains( "CommandLineProcessor.ERROR_0015" ) );
+    assertTrue( log, log.contains( "Connection refused" ) );
+  }
+
+  /**
+   * Runs {@code --restore} against a mocked client whose connection fails either during the authorization check that
+   * precedes the upload, or on the upload itself, and returns what the CLI wrote to its log file.
+   */
+  private String runRestoreWithConnectionFailure( boolean failOnSubmission ) throws Exception {
+    try ( MockedStatic<ClientBuilder> clientMock = mockStatic( ClientBuilder.class ) ) {
+      Client mockClient = mock( Client.class );
+      WebTarget mockWebTarget = mock( WebTarget.class );
+      Invocation.Builder mockRequest = mock( Invocation.Builder.class );
+      Response authorizedResponse = mock( Response.class );
+      ProcessingException connectionFailure =
+        new ProcessingException( new ConnectException( "Connection refused" ) );
+      when( mockClient.target( nullable( String.class ) ) ).thenReturn( mockWebTarget );
+      when( mockWebTarget.request() ).thenReturn( mockRequest );
+      when( mockWebTarget.request( nullable( String.class ) ) ).thenReturn( mockRequest );
+      when( authorizedResponse.readEntity( String.class ) ).thenReturn( "true" );
+      if ( failOnSubmission ) {
+        when( mockRequest.get() ).thenReturn( authorizedResponse );
+        when( mockRequest.post( any( Entity.class ) ) ).thenThrow( connectionFailure );
+      } else {
+        when( mockRequest.get() ).thenThrow( connectionFailure );
+      }
+      clientMock.when( () -> ClientBuilder.newClient( any() ) ).thenReturn( mockClient );
+
+      File backup = File.createTempFile( "CommandLineProcessorTest", ".zip" );
+      File logFile = File.createTempFile( "CommandLineProcessorTest", ".log" );
+      try {
+        CommandLineProcessor.main( new String[] {
+          "--restore",
+          "--url=http://test/pentaho",
+          "--username=admin",
+          "--password=test",
+          "--file-path=" + backup.getAbsolutePath(),
+          "--overwrite=true",
+          "--logfile=" + logFile.getAbsolutePath()
+        } );
+        return FileUtils.readFileToString( logFile, StandardCharsets.UTF_8 );
+      } finally {
+        backup.delete();
+        logFile.delete();
+      }
+    }
+  }
+
+  @Test
   public void get004GetOptionValueTest() throws ParseException {
     depensOnConstructor();
 
@@ -299,5 +456,34 @@ public class CommandLineProcessorTest extends Assert {
     String[] invalid = { "--import", "-boo=foo" };
     CommandLineProcessor.main( invalid );
     Assert.assertEquals( UnrecognizedOptionException.class, CommandLineProcessor.getException().getClass() );
+  }
+
+  /**
+   * The CLI failure messages are rendered through {@link java.text.MessageFormat}, where a single apostrophe starts a
+   * quoted section: an unescaped {@code '} (common in French and Italian) silently drops the {@code {0}} argument. Every
+   * shipped locale must substitute the argument.
+   */
+  @Test
+  public void cliFailureMessagesSubstituteTheirArgumentInEveryLocale() {
+    String[] keys = { "CommandLineProcessor.ERROR_0012_SERVER_ERROR",
+      "CommandLineProcessor.ERROR_0013_RESTORE_CONNECTION_LOST",
+      "CommandLineProcessor.ERROR_0014_SERVER_ERROR_NO_DETAIL",
+      "CommandLineProcessor.ERROR_0015_RESTORE_NOT_STARTED" };
+    String[] locales = { "en", "cn", "de", "es", "fr", "it", "ja", "nl", "pt", "zh_CN" };
+    String argument = "argument-marker";
+    try {
+      for ( String locale : locales ) {
+        LocaleHelper.setThreadLocaleBase( LocaleHelper.parseLocale( locale ) );
+        for ( String key : keys ) {
+          String message = Messages.getInstance().getString( key, argument );
+          String context = locale + " " + key + ": " + message;
+          assertFalse( context, message.startsWith( "!" ) );
+          assertTrue( context, message.contains( argument ) );
+          assertFalse( context, message.contains( "{0}" ) );
+        }
+      }
+    } finally {
+      LocaleHelper.setThreadLocaleBase( null );
+    }
   }
 }
