@@ -35,12 +35,15 @@ import org.pentaho.platform.api.repository.datasource.IDatasourceMgmtService;
 import org.pentaho.platform.api.repository2.unified.IUnifiedRepository;
 import org.pentaho.platform.api.repository2.unified.RepositoryFile;
 import org.pentaho.platform.api.scheduler2.ICronJobTrigger;
+import org.pentaho.platform.api.scheduler2.IJob;
+import org.pentaho.platform.api.scheduler2.IJobRequest;
 import org.pentaho.platform.api.scheduler2.IJobScheduleParam;
 import org.pentaho.platform.api.scheduler2.IJobScheduleRequest;
 import org.pentaho.platform.api.scheduler2.IScheduler;
 import org.pentaho.platform.api.scheduler2.ISchedulerResource;
 import org.pentaho.platform.api.scheduler2.ISimpleJobTrigger;
 import org.pentaho.platform.api.scheduler2.JobState;
+import org.pentaho.platform.api.scheduler2.SchedulerException;
 import org.pentaho.platform.api.usersettings.IAnyUserSettingService;
 import org.pentaho.platform.api.usersettings.IUserSettingService;
 import org.pentaho.platform.api.usersettings.pojo.IUserSetting;
@@ -62,7 +65,10 @@ import org.pentaho.platform.security.policy.rolebased.IRoleAuthorizationPolicyRo
 import javax.ws.rs.core.Response;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -611,6 +617,417 @@ public class SolutionImportHandlerTest {
         .createSchedulerJob( ArgumentMatchers.nullable( ISchedulerResource.class ), ArgumentMatchers.nullable( IJobScheduleRequest.class ) );
       Assert.assertEquals( 1, ImportSession.getSession().getImportedScheduleJobIds().size() );
       System.setProperty( "file.separator", sep );
+    }
+  }
+
+  @Test
+  public void testScheduleImportRestartsPreviouslyRunningSchedulerDirectly() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      // The authorized resource start can silently do nothing after the restore session expires.
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      fixture.run();
+      verify( fixture.scheduler ).start();
+      verify( fixture.scheduler, times( 2 ) ).getStatus();
+      verify( fixture.resource, never() ).start();
+      Assert.assertEquals( Collections.singletonList( "job-id" ),
+        new ArrayList<>( ImportSession.getSession().getImportedScheduleJobIds() ) );
+    }
+  }
+
+  @Test
+  public void testScheduleImportUsesAuthorizedStartWhenNotPreviouslyRunning() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.run();
+      verify( fixture.resource ).start();
+      verify( fixture.scheduler, never() ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportUsesAuthorizedStartWhenInitialStatusUnavailable() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.scheduler.getStatus() ).thenThrow( new SchedulerException( "status unavailable" ) );
+      fixture.run();
+      verify( fixture.resource ).start();
+      verify( fixture.scheduler, never() ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRestartsAfterPauseFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      RuntimeException failure = new IllegalStateException( "pause failed after changing state" );
+      Mockito.doThrow( failure ).when( fixture.resource ).pause();
+      Assert.assertSame( failure, fixture.failure() );
+      verify( fixture.resource ).start();
+      verify( fixture.resource, never() ).getJobsList();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRestartsRunningSchedulerAfterPauseFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      RuntimeException failure = new IllegalStateException( "pause failed" );
+      Mockito.doThrow( failure ).when( fixture.resource ).pause();
+      Assert.assertSame( failure, fixture.failure() );
+      verify( fixture.scheduler ).start();
+      verify( fixture.resource, never() ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRestartsAfterJobLookupFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      RuntimeException failure = new IllegalStateException( "lookup failed" );
+      when( fixture.resource.getJobsList() ).thenThrow( failure );
+      Assert.assertSame( failure, fixture.failure() );
+      verify( fixture.resource ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRestartsAfterPausedLoggingFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.restore();
+      RuntimeException failure = new IllegalStateException( "restore log closed" );
+      Mockito.doThrow( failure ).when( logger ).debug( "Successfully paused the scheduler" );
+      Assert.assertSame( failure, fixture.failure() );
+      verify( fixture.resource ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRestartsAfterSummaryLoggingFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.restore();
+      RuntimeException failure = new IllegalStateException( "summary failed" );
+      Mockito.doThrow( failure ).when( logger ).info( Messages.getInstance()
+        .getString( "SolutionImportHandler.INFO_SUCCESSFUL_SCHEDULE_IMPORT_COUNT", 1, 1 ) );
+      Assert.assertSame( failure, fixture.failure() );
+      verify( fixture.resource ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportPreservesImportAndSuppressedRestartAndLoggingFailures() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      RuntimeException original = new IllegalStateException( "lookup failed" );
+      RuntimeException restart = new IllegalStateException( "restart failed" );
+      RuntimeException logging = new IllegalStateException( "log failed" );
+      when( fixture.resource.getJobsList() ).thenThrow( original );
+      Mockito.doThrow( restart ).when( fixture.resource ).start();
+      Mockito.doThrow( logging ).when( logger ).error( fixture.restartMessage(), restart );
+      Assert.assertSame( original, fixture.failure() );
+      Assert.assertArrayEquals( new Throwable[] { restart }, original.getSuppressed() );
+      Assert.assertArrayEquals( new Throwable[] { logging }, restart.getSuppressed() );
+    }
+  }
+
+  @Test
+  public void testScheduleImportDoesNotSuppressAnExceptionOntoItself() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      RuntimeException shared = new IllegalStateException( "shared failure" );
+      Mockito.doThrow( shared ).when( fixture.resource ).pause();
+      Mockito.doThrow( shared ).when( fixture.resource ).start();
+      Mockito.doThrow( shared ).when( logger ).error( fixture.restartMessage(), shared );
+      Assert.assertSame( shared, fixture.failure() );
+      Assert.assertEquals( 0, shared.getSuppressed().length );
+    }
+  }
+
+  @Test
+  public void testScheduleImportPropagatesRestartFailureAfterSuccessfulImport() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      RuntimeException restart = new IllegalStateException( "restart failed" );
+      RuntimeException logging = new IllegalStateException( "log failed" );
+      Mockito.doThrow( restart ).when( fixture.resource ).start();
+      Mockito.doThrow( logging ).when( logger ).error( fixture.restartMessage(), restart );
+      Assert.assertSame( restart, fixture.failure() );
+      Assert.assertArrayEquals( new Throwable[] { logging }, restart.getSuppressed() );
+      verify( fixture.resource ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRejectsNonRunningStateAfterDirectRestart() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.scheduler.getStatus() )
+        .thenReturn( IScheduler.SchedulerStatus.RUNNING, IScheduler.SchedulerStatus.PAUSED );
+      RuntimeException failure = fixture.failure();
+      Assert.assertEquals( "The scheduler is PAUSED after being restarted", failure.getMessage() );
+      verify( logger ).error( fixture.restartMessage(), failure );
+      verify( fixture.resource, never() ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportWrapsDirectRestartCheckedFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      SchedulerException restart = new SchedulerException( "cannot restart" );
+      Mockito.doThrow( restart ).when( fixture.scheduler ).start();
+      Assert.assertSame( restart, fixture.failure().getCause() );
+    }
+  }
+
+  @Test
+  public void testScheduleImportPreservesFailureWhenRestartStatusCheckFails() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      SchedulerException status = new SchedulerException( "status unavailable after restart" );
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING ).thenThrow( status );
+      RuntimeException original = new IllegalStateException( "pause failed" );
+      Mockito.doThrow( original ).when( fixture.resource ).pause();
+      Assert.assertSame( original, fixture.failure() );
+      Assert.assertEquals( 1, original.getSuppressed().length );
+      Assert.assertSame( status, original.getSuppressed()[0].getCause() );
+    }
+  }
+
+  @Test
+  public void testScheduleImportIgnoresSuccessfulRestartLoggingFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.restore();
+      Mockito.doThrow( new IllegalStateException( "debug failed" ) ).when( logger )
+        .debug( "Successfully started the scheduler" );
+      fixture.run();
+      verify( logger, never() ).error( ArgumentMatchers.eq( fixture.restartMessage() ),
+        ArgumentMatchers.any( Throwable.class ) );
+    }
+  }
+
+  @Test
+  public void testScheduleImportSuccessfulRestartLoggingDoesNotMaskImportFailure() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.restore();
+      RuntimeException original = new IllegalStateException( "lookup failed" );
+      when( fixture.resource.getJobsList() ).thenThrow( original );
+      Mockito.doThrow( new IllegalStateException( "debug failed" ) ).when( logger )
+        .debug( "Successfully started the scheduler" );
+      Assert.assertSame( original, fixture.failure() );
+      Assert.assertEquals( 0, original.getSuppressed().length );
+    }
+  }
+
+  @Test
+  public void testScheduleImportDoesNotCatchErrorsOrAttemptRecovery() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      Error error = new AssertionError( "fatal pause" );
+      Mockito.doThrow( error ).when( fixture.resource ).pause();
+      try {
+        fixture.run();
+        Assert.fail( "Expected original Error" );
+      } catch ( Error thrown ) {
+        Assert.assertSame( error, thrown );
+      }
+      verify( fixture.resource, never() ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportDoesNotCatchRestartErrors() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      RuntimeException original = new IllegalStateException( "lookup failed" );
+      when( fixture.resource.getJobsList() ).thenThrow( original );
+      Error error = new AssertionError( "fatal restart" );
+      Mockito.doThrow( error ).when( fixture.resource ).start();
+      try {
+        fixture.run();
+        Assert.fail( "Expected restart Error" );
+      } catch ( Error thrown ) {
+        Assert.assertSame( error, thrown );
+      }
+      Assert.assertEquals( 0, original.getSuppressed().length );
+      verify( logger, never() ).error( ArgumentMatchers.eq( fixture.restartMessage() ),
+        ArgumentMatchers.any( Throwable.class ) );
+    }
+  }
+
+  @Test
+  public void testScheduleImportSkipsNullAndEmptyListsWithoutSchedulerLookup() throws Exception {
+    try ( MockedStatic<PentahoSystem> system = Mockito.mockStatic( PentahoSystem.class ) ) {
+      importHandler.importSchedules( null );
+      importHandler.importSchedules( Collections.emptyList() );
+      system.verifyNoInteractions();
+    }
+  }
+
+  @Test
+  public void testScheduleImportMissingSchedulerFailsClearlyBeforePausing() throws Exception {
+    try ( MockedStatic<PentahoSystem> system = Mockito.mockStatic( PentahoSystem.class ) ) {
+      List<IJobScheduleRequest> requests = Collections.singletonList( mock( IJobScheduleRequest.class ) );
+      try {
+        importHandler.importSchedules( requests );
+        Assert.fail( "Expected missing scheduler failure" );
+      } catch ( NullPointerException failure ) {
+        Assert.assertEquals( "No IScheduler2 scheduler is registered", failure.getMessage() );
+      }
+    }
+  }
+
+  @Test
+  public void testScheduleImportCreationFailureLogsCauseAndContinues() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      IOException failure = new IOException( "creation failed" );
+      Mockito.doThrow( failure ).when( importHandler ).createSchedulerJob( fixture.resource, fixture.request );
+      fixture.requests.add( fixture.newRequest() );
+      fixture.run();
+      verify( logger ).error( Messages.getInstance().getString(
+        "SolutionImportHandler.ERROR_0001_ERROR_CREATING_SCHEDULE", "[ TestJob ] cause [ " + failure + " ]" ),
+        failure );
+      Assert.assertEquals( 1, ImportSession.getSession().getImportedScheduleJobIds().size() );
+      verify( fixture.resource ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRetriesSpacesAndRecordsOnlySuccessfulJobs() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.request.getInputFile() ).thenReturn( "/home/admin/scheduled Transform.ktr" );
+      when( fixture.request.getOutputFile() ).thenReturn( "/home/admin/scheduled Transform*" );
+      Mockito.doThrow( new IOException( "first attempt" ) ).doReturn( fixture.response ).when( importHandler )
+        .createSchedulerJob( fixture.resource, fixture.request );
+      fixture.run();
+      verify( fixture.request ).setInputFile( "/home/admin/scheduled_Transform.ktr" );
+      verify( fixture.request ).setOutputFile( "/home/admin/scheduled_Transform*" );
+      verify( importHandler, times( 2 ) ).createSchedulerJob( fixture.resource, fixture.request );
+      Assert.assertTrue( ImportSession.getSession().getImportedScheduleJobIds().contains( "job-id" ) );
+    }
+  }
+
+  @Test
+  public void testScheduleImportRetryFailureLogsRetryCauseAndContinues() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.request.getOutputFile() ).thenReturn( "/home/admin/scheduled Transform*" );
+      IOException retry = new IOException( "retry failed" );
+      Mockito.doThrow( new IOException( "first attempt" ) ).doThrow( retry ).when( importHandler )
+        .createSchedulerJob( fixture.resource, fixture.request );
+      fixture.requests.add( fixture.newRequest() );
+      fixture.run();
+      verify( logger ).error( Messages.getInstance().getString(
+        "SolutionImportHandler.ERROR_0001_ERROR_CREATING_SCHEDULE", "[ TestJob ] cause [ retry failed ]" ), retry );
+      Assert.assertEquals( 1, ImportSession.getSession().getImportedScheduleJobIds().size() );
+      verify( fixture.resource ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportRetainsLineageOverwriteBehavior() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      IJobScheduleParam lineage = mock( IJobScheduleParam.class );
+      when( lineage.getName() ).thenReturn( "lineage-id" );
+      when( lineage.getValue() ).thenReturn( "lineage" );
+      when( fixture.request.getJobParameters() ).thenReturn( Collections.singletonList( lineage ) );
+      IJob existing = mock( IJob.class );
+      when( existing.getJobId() ).thenReturn( "existing-id" );
+      when( existing.getJobParams() ).thenReturn( Collections.singletonMap( "lineage-id", "lineage" ) );
+      when( fixture.resource.getJobsList() ).thenReturn( Arrays.asList( existing, existing ) );
+      fixture.run();
+      verify( fixture.resource, never() ).createJob( fixture.request );
+      importHandler.setOverwriteFile( true );
+      IJobRequest removal = mock( IJobRequest.class );
+      when( fixture.scheduler.createJobRequest() ).thenReturn( removal );
+      fixture.run();
+      verify( removal ).setJobId( "existing-id" );
+      verify( fixture.resource ).removeJob( removal );
+      verify( fixture.resource ).createJob( fixture.request );
+    }
+  }
+
+  @Test
+  public void testScheduleImportDoesNotRecordFailedOrEntitylessResponses() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.response.getStatus() ).thenReturn( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode() );
+      when( fixture.response.getEntity() ).thenReturn( null );
+      fixture.run();
+      verify( logger ).error( Messages.getInstance()
+        .getString( "SolutionImportHandler.ERROR_IMPORTING_SCHEDULE", "TestJob", "" ) );
+      when( fixture.response.getStatus() ).thenReturn( Response.Status.OK.getStatusCode() );
+      fixture.run();
+      Assert.assertTrue( ImportSession.getSession().getImportedScheduleJobIds().isEmpty() );
+    }
+  }
+
+  @Test
+  public void testCreateSchedulerJobHandlesNullSchedulerResponseAndEntity() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.request.getJobState() ).thenReturn( JobState.PAUSED );
+      Assert.assertNull( importHandler.createSchedulerJob( null, fixture.request ) );
+      when( fixture.resource.createJob( fixture.request ) ).thenReturn( null );
+      Assert.assertNull( importHandler.createSchedulerJob( fixture.resource, fixture.request ) );
+      when( fixture.resource.createJob( fixture.request ) ).thenReturn( fixture.response );
+      when( fixture.response.getEntity() ).thenReturn( null );
+      Assert.assertSame( fixture.response, importHandler.createSchedulerJob( fixture.resource, fixture.request ) );
+      verify( fixture.resource, never() ).pauseJob( ArgumentMatchers.any( IJobRequest.class ) );
+    }
+  }
+
+  @Test
+  public void testCreateSchedulerJobPreservesPausedState() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.request.getJobState() ).thenReturn( JobState.PAUSED );
+      IJobRequest job = mock( IJobRequest.class );
+      when( fixture.scheduler.createJobRequest() ).thenReturn( job );
+      Assert.assertSame( fixture.response, importHandler.createSchedulerJob( fixture.resource, fixture.request ) );
+      verify( job ).setJobId( "job-id" );
+      verify( fixture.resource ).pauseJob( job );
+    }
+  }
+
+  private class ScheduleImportFixture implements AutoCloseable {
+    private final IScheduler scheduler = mock( IScheduler.class );
+    private final ISchedulerResource resource = mock( ISchedulerResource.class );
+    private final Response response = mock( Response.class );
+    private final IJobScheduleRequest request = newRequest();
+    private final List<IJobScheduleRequest> requests = new ArrayList<>( Collections.singletonList( request ) );
+    private final MockedStatic<PentahoSystem> system = Mockito.mockStatic( PentahoSystem.class );
+
+    ScheduleImportFixture() throws Exception {
+      system.when( () -> PentahoSystem.get( IScheduler.class, "IScheduler2", null ) ).thenReturn( scheduler );
+      when( scheduler.createSchedulerResource() ).thenReturn( resource );
+      when( scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.PAUSED );
+      when( resource.getJobsList() ).thenReturn( Collections.emptyList() );
+      when( resource.createJob( ArgumentMatchers.any( IJobScheduleRequest.class ) ) ).thenReturn( response );
+      when( response.getStatus() ).thenReturn( Response.Status.OK.getStatusCode() );
+      when( response.getEntity() ).thenReturn( "job-id" );
+    }
+
+    IJobScheduleRequest newRequest() {
+      IJobScheduleRequest job = mock( IJobScheduleRequest.class );
+      when( job.getJobName() ).thenReturn( "TestJob" );
+      when( job.getJobState() ).thenReturn( JobState.NORMAL );
+      when( job.getInputFile() ).thenReturn( "/home/admin/test.prpt" );
+      when( job.getOutputFile() ).thenReturn( "/home/admin/test.*" );
+      when( job.getJobParameters() ).thenReturn( Collections.emptyList() );
+      return job;
+    }
+
+    void restore() throws Exception {
+      Field field = SolutionImportHandler.class.getDeclaredField( "isPerformingRestore" );
+      field.setAccessible( true );
+      field.setBoolean( importHandler, true );
+    }
+
+    void run() throws Exception {
+      importHandler.importSchedules( requests );
+    }
+
+    RuntimeException failure() throws Exception {
+      try {
+        run();
+        Assert.fail( "Expected schedule import failure" );
+        return null;
+      } catch ( RuntimeException failure ) {
+        return failure;
+      }
+    }
+
+    String restartMessage() {
+      return Messages.getInstance().getString( "SolutionImportHandler.ERROR_0002_SCHEDULER_RESTART_FAILED" );
+    }
+
+    @Override public void close() {
+      system.close();
     }
   }
 

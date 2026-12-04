@@ -37,6 +37,7 @@ import org.pentaho.platform.api.scheduler2.IJobScheduleRequest;
 import org.pentaho.platform.api.scheduler2.IScheduler;
 import org.pentaho.platform.api.scheduler2.ISchedulerResource;
 import org.pentaho.platform.api.scheduler2.JobState;
+import org.pentaho.platform.api.scheduler2.SchedulerException;
 import org.pentaho.platform.api.usersettings.IAnyUserSettingService;
 import org.pentaho.platform.api.usersettings.IUserSettingService;
 import org.pentaho.platform.api.usersettings.pojo.IUserSetting;
@@ -77,6 +78,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -404,16 +406,33 @@ public class SolutionImportHandler implements IPlatformImportHandler {
       if ( isPerformingRestore ) {
         getLogger().info( Messages.getInstance().getString( "SolutionImportHandler.INFO_COUNT_SCHEDULUE", scheduleList.size() ) );
       }
-      int successfulScheduleImportCount = 0;
-      IScheduler scheduler = PentahoSystem.get( IScheduler.class, "IScheduler2", null ); //$NON-NLS-1$
+      IScheduler scheduler = getScheduler();
       ISchedulerResource schedulerResource = scheduler.createSchedulerResource();
+      boolean wasRunning = isRunning( scheduler );
       if ( isPerformingRestore ) {
         getLogger().debug( "Pausing the scheduler before the start of the restore process" );
       }
-      schedulerResource.pause();
-      if ( isPerformingRestore ) {
-        getLogger().debug( "Successfully paused the scheduler" );
+      try {
+        // Pause can fail after changing the scheduler state. Guard it and all subsequent import work.
+        schedulerResource.pause();
+        if ( isPerformingRestore ) {
+          getLogger().debug( "Successfully paused the scheduler" );
+        }
+        importSchedules( scheduler, schedulerResource, scheduleList );
+      } catch ( Exception importFailure ) {
+        restartSchedulerAfterImportFailure( scheduler, schedulerResource, wasRunning, importFailure );
+        throw importFailure;
       }
+      restartScheduler( scheduler, schedulerResource, wasRunning );
+    }
+    if ( isPerformingRestore ) {
+      getLogger().info( Messages.getInstance().getString( "SolutionImportHandler.INFO_END_IMPORT_SCHEDULE" ) );
+    }
+  }
+
+  private void importSchedules( IScheduler scheduler, ISchedulerResource schedulerResource,
+                                List<IJobScheduleRequest> scheduleList ) {
+      int successfulScheduleImportCount = 0;
       for ( IJobScheduleRequest jobScheduleRequest : scheduleList ) {
         if ( isPerformingRestore ) {
           getLogger().debug( "Restoring schedule name [ " + jobScheduleRequest.getJobName() + "] inputFile [ " + jobScheduleRequest.getInputFile() + " ] outputFile [ " + jobScheduleRequest.getOutputFile() + "]" );
@@ -510,7 +529,8 @@ public class SolutionImportHandler implements IPlatformImportHandler {
             } else {
               // log it and keep going. we shouldn't stop processing all schedules just because one fails.
               getLogger().error( Messages.getInstance()
-                  .getString( "SolutionImportHandler.ERROR_0001_ERROR_CREATING_SCHEDULE", "[ " + jobScheduleRequest.getJobName() + " ]" ) );
+                  .getString( "SolutionImportHandler.ERROR_0001_ERROR_CREATING_SCHEDULE",
+                    "[ " + jobScheduleRequest.getJobName() + " ] cause [ " + e + " ]" ), e );
             }
           }
         } else {
@@ -522,13 +542,89 @@ public class SolutionImportHandler implements IPlatformImportHandler {
         getLogger().info( Messages.getInstance()
             .getString( "SolutionImportHandler.INFO_SUCCESSFUL_SCHEDULE_IMPORT_COUNT", successfulScheduleImportCount, scheduleList.size() ) );
       }
+  }
+
+  private static IScheduler getScheduler() {
+    return Objects.requireNonNull( PentahoSystem.get( IScheduler.class, "IScheduler2", null ), //$NON-NLS-1$
+      "No IScheduler2 scheduler is registered" );
+  }
+
+  private static boolean isRunning( IScheduler scheduler ) {
+    try {
+      return scheduler.getStatus() == IScheduler.SchedulerStatus.RUNNING;
+    } catch ( SchedulerException e ) {
+      return false;
+    }
+  }
+
+  /**
+   * Restores a previously running scheduler without depending on an import session that may have expired.
+   * Otherwise retains the resource's authorization check, so a deliberately paused scheduler is not resumed
+   * by an unauthorized caller.
+   */
+  private static void startScheduler( IScheduler scheduler, ISchedulerResource schedulerResource, boolean wasRunning ) {
+    if ( !wasRunning ) {
       schedulerResource.start();
-      if ( isPerformingRestore ) {
-        getLogger().debug( "Successfully started the scheduler" );
+      return;
+    }
+    try {
+      scheduler.start();
+      IScheduler.SchedulerStatus status = scheduler.getStatus();
+      if ( status != IScheduler.SchedulerStatus.RUNNING ) {
+        throw new IllegalStateException( "The scheduler is " + status + " after being restarted" );
+      }
+    } catch ( SchedulerException e ) {
+      throw new IllegalStateException( e );
+    }
+  }
+
+  private void restartScheduler( IScheduler scheduler, ISchedulerResource schedulerResource, boolean wasRunning ) {
+    try {
+      startScheduler( scheduler, schedulerResource, wasRunning );
+    } catch ( Exception restartFailure ) {
+      logRestartFailure( restartFailure );
+      throw restartFailure;
+    }
+    logSchedulerRestarted();
+  }
+
+  /**
+   * Attempts recovery without masking the original exception. Errors are deliberately not handled here.
+   */
+  private void restartSchedulerAfterImportFailure( IScheduler scheduler, ISchedulerResource schedulerResource,
+                                                   boolean wasRunning, Exception importFailure ) {
+    try {
+      startScheduler( scheduler, schedulerResource, wasRunning );
+    } catch ( Exception restartFailure ) {
+      // Suppress before logging, which can fail too. A shared exception cannot suppress itself.
+      if ( restartFailure != importFailure ) {
+        importFailure.addSuppressed( restartFailure );
+      }
+      logRestartFailure( restartFailure );
+      return;
+    }
+    logSchedulerRestarted();
+  }
+
+  private void logRestartFailure( Exception restartFailure ) {
+    try {
+      getLogger().error( Messages.getInstance()
+        .getString( "SolutionImportHandler.ERROR_0002_SCHEDULER_RESTART_FAILED" ), restartFailure );
+    } catch ( Exception loggingFailure ) {
+      if ( loggingFailure != restartFailure ) {
+        restartFailure.addSuppressed( loggingFailure );
       }
     }
-    if ( isPerformingRestore ) {
-      getLogger().info( Messages.getInstance().getString( "SolutionImportHandler.INFO_END_IMPORT_SCHEDULE" ) );
+  }
+
+  private void logSchedulerRestarted() {
+    if ( !isPerformingRestore ) {
+      return;
+    }
+    try {
+      getLogger().debug( "Successfully started the scheduler" );
+    } catch ( Exception loggingFailure ) {
+      // The scheduler has restarted. A broken logger must not mask an import failure or fail a completed import.
     }
   }
 
@@ -1060,9 +1156,12 @@ public class SolutionImportHandler implements IPlatformImportHandler {
   // over the job prior to its creation at scheduler.createJob()
   public Response createSchedulerJob( ISchedulerResource scheduler, IJobScheduleRequest jobScheduleRequest )
       throws IOException {
-    Response rs = scheduler != null ? (Response) scheduler.createJob( jobScheduleRequest ) : null;
-    if ( jobScheduleRequest.getJobState() != JobState.NORMAL ) {
-      IJobRequest jobRequest = PentahoSystem.get( IScheduler.class, "IScheduler2", null ).createJobRequest();
+    if ( scheduler == null ) {
+      return null;
+    }
+    Response rs = (Response) scheduler.createJob( jobScheduleRequest );
+    if ( jobScheduleRequest.getJobState() != JobState.NORMAL && rs != null && rs.getEntity() != null ) {
+      IJobRequest jobRequest = getScheduler().createJobRequest();
       jobRequest.setJobId( rs.getEntity().toString() );
       scheduler.pauseJob( jobRequest );
     }
