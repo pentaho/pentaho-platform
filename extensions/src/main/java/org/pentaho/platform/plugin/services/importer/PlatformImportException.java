@@ -14,12 +14,6 @@
 
 package org.pentaho.platform.plugin.services.importer;
 
-/**
- * User: nbaker Date: 5/29/12 modifed: tband Date: 7/9/12 1 - Publish failed 2 - General Error - 6 - Data source problem
- * 7 - XMLA Catalog Exists 8 - XMLA Schema Exists 9 - Content exists
- * 
- * 
- */
 public class PlatformImportException extends Exception {
 
   public static final int PUBLISH_TO_SERVER_FAILED = 1;
@@ -45,6 +39,14 @@ public class PlatformImportException extends Exception {
   public static final int PUBLISH_NAME_ERROR = 13;
 
   public static final int PUBLISH_CONFLICT = 14;
+
+  /**
+   * The operation could not complete because the HTTP session backing it expired while it was still running.
+   * <p>
+   * Exceptions carrying this status hold a curated, user-facing explanation as their message, so that message is safe
+   * to return to the client. Every other status may carry internal detail and must not be echoed verbatim.
+   */
+  public static final int SESSION_EXPIRED = 15;
 
   private int errorStatusCode = PlatformImportException.PUBLISH_TO_SERVER_FAILED;
 
