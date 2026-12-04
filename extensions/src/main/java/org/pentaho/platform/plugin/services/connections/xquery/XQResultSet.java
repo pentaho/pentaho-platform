@@ -22,7 +22,17 @@ import net.sf.saxon.query.DynamicQueryContext;
 import net.sf.saxon.query.XQueryExpression;
 import net.sf.saxon.trans.XPathException;
 import net.sf.saxon.tree.iter.AxisIterator;
+import net.sf.saxon.tree.wrapper.VirtualNode;
+import net.sf.saxon.type.BuiltInAtomicType;
 import net.sf.saxon.type.Type;
+import net.sf.saxon.value.AtomicValue;
+import net.sf.saxon.value.BooleanValue;
+import net.sf.saxon.value.CalendarValue;
+import net.sf.saxon.value.DecimalValue;
+import net.sf.saxon.value.DoubleValue;
+import net.sf.saxon.value.FloatValue;
+import net.sf.saxon.value.IntegerValue;
+import net.sf.saxon.value.ObjectValue;
 import org.apache.commons.collections.OrderedMap;
 import org.apache.commons.collections.map.ListOrderedMap;
 import org.apache.commons.logging.Log;
@@ -34,6 +44,7 @@ import org.pentaho.commons.connection.memory.MemoryMetaData;
 import org.pentaho.commons.connection.memory.MemoryResultSet;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -109,9 +120,58 @@ public class XQResultSet implements IPentahoResultSet, IPeekable {
       if ( ( maxRows >= 0 ) && ( rowCount > maxRows ) ) {
         break;
       }
-      rtn.add( item instanceof NodeInfo ? item : item.getStringValue() );
+      rtn.add( convertToJava( item ) );
     }
     return rtn;
+  }
+
+  static Object convertToJava( final Item item ) {
+    if ( item instanceof NodeInfo ) {
+      Object node = item;
+      while ( node instanceof VirtualNode ) {
+        node = ( (VirtualNode) node ).getUnderlyingNode();
+      }
+      return node;
+    }
+    if ( item instanceof ObjectValue<?> ) {
+      return ( (ObjectValue<?>) item ).getObject();
+    }
+    if ( item instanceof AtomicValue ) {
+      return convertAtomicValue( (AtomicValue) item );
+    }
+    return item;
+  }
+
+  private static Object convertAtomicValue( final AtomicValue atomicValue ) {
+    BuiltInAtomicType primitiveType = atomicValue.getPrimitiveType();
+    if ( primitiveType == BuiltInAtomicType.BOOLEAN ) {
+      return Boolean.valueOf( ( (BooleanValue) atomicValue ).getBooleanValue() );
+    }
+    if ( primitiveType == BuiltInAtomicType.DECIMAL ) {
+      return ( (DecimalValue) atomicValue ).getDecimalValue();
+    }
+    if ( primitiveType == BuiltInAtomicType.INTEGER ) {
+      return convertIntegerValue( (IntegerValue) atomicValue );
+    }
+    if ( primitiveType == BuiltInAtomicType.DOUBLE ) {
+      return Double.valueOf( ( (DoubleValue) atomicValue ).getDoubleValue() );
+    }
+    if ( primitiveType == BuiltInAtomicType.FLOAT ) {
+      return Float.valueOf( ( (FloatValue) atomicValue ).getFloatValue() );
+    }
+    if ( primitiveType == BuiltInAtomicType.DATE_TIME || primitiveType == BuiltInAtomicType.DATE ) {
+      return ( (CalendarValue) atomicValue ).getCalendar().getTime();
+    }
+    return atomicValue.getStringValue();
+  }
+
+  private static Number convertIntegerValue( final IntegerValue integerValue ) {
+    BigInteger value = integerValue.asBigInteger();
+    if ( value.compareTo( BigInteger.valueOf( Long.MIN_VALUE ) ) >= 0
+        && value.compareTo( BigInteger.valueOf( Long.MAX_VALUE ) ) <= 0 ) {
+      return Long.valueOf( value.longValue() );
+    }
+    return value;
   }
 
   /*

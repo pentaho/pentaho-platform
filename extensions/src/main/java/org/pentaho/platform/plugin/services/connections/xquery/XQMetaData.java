@@ -43,46 +43,50 @@ public class XQMetaData extends AbstractPentahoMetaData {
 
   public XQMetaData( final XQConnection xqConnection, final Iterator iter ) {
     this.connection = xqConnection;
-    List headers = new ArrayList();
+    List<Object> headers = new ArrayList<>();
+    boolean hasDefaultColumn = false;
     while ( iter.hasNext() ) {
       rowCount++;
       Object obj = iter.next();
       if ( obj instanceof NodeInfo ) {
-        boolean processedChildren = false;
-        AxisIterator aIter = ( (NodeInfo) obj ).iterateAxis( AxisInfo.DESCENDANT );
-        Object descendent = aIter.next();
-        while ( descendent != null ) {
-          if ( ( descendent instanceof NodeInfo ) && ( ( (NodeInfo) descendent )
-            .getNodeKind() == Type.ELEMENT ) ) {
-            NodeInfo descNode = (NodeInfo) descendent;
-            processedChildren = true;
-            if ( !headers.contains( descNode.getDisplayName() ) ) {
-              headers.add( descNode.getDisplayName() );
-            }
-          }
-          descendent = aIter.next();
-        }
-        if ( !processedChildren ) {
-          Object value = ( (NodeInfo) obj ).getDisplayName();
-          if ( !headers.contains( value ) ) {
-            headers.add( value );
-          }
-        }
+        collectNodeHeaders( (NodeInfo) obj, headers );
+      } else {
+        hasDefaultColumn = true;
       }
     }
-    if ( headers.size() > 0 ) {
-      columnHeaders = new Object[1][headers.size()];
-      Iterator headerIter = headers.iterator();
-      int i = 0;
-      while ( headerIter.hasNext() ) {
-        columnHeaders[0][i] = headerIter.next();
-        i++;
-      }
-    } else {
-      columnHeaders = new Object[1][1];
-      columnHeaders[0][0] = XQMetaData.DEFAULT_COLUMN_NAME;
-    }
+    columnHeaders = buildColumnHeaders( headers, hasDefaultColumn );
+  }
 
+  private static void collectNodeHeaders( final NodeInfo node, final List<Object> headers ) {
+    boolean processedChildren = false;
+    AxisIterator aIter = node.iterateAxis( AxisInfo.DESCENDANT );
+    Object descendent = aIter.next();
+    while ( descendent != null ) {
+      if ( ( descendent instanceof NodeInfo ) && ( ( (NodeInfo) descendent ).getNodeKind() == Type.ELEMENT ) ) {
+        processedChildren = true;
+        addUniqueHeader( headers, ( (NodeInfo) descendent ).getDisplayName() );
+      }
+      descendent = aIter.next();
+    }
+    if ( !processedChildren ) {
+      addUniqueHeader( headers, node.getDisplayName() );
+    }
+  }
+
+  private static void addUniqueHeader( final List<Object> headers, final Object header ) {
+    if ( !headers.contains( header ) ) {
+      headers.add( header );
+    }
+  }
+
+  private static Object[][] buildColumnHeaders( final List<Object> headers, final boolean hasDefaultColumn ) {
+    if ( headers.isEmpty() ) {
+      return new Object[][] { { XQMetaData.DEFAULT_COLUMN_NAME } };
+    }
+    if ( hasDefaultColumn ) {
+      addUniqueHeader( headers, DEFAULT_COLUMN_NAME );
+    }
+    return new Object[][] { headers.toArray() };
   }
 
   public int getRowCount() {
