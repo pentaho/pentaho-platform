@@ -17,6 +17,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.hitachivantara.security.web.impl.client.csrf.jaxrsv1.CsrfTokenFilter;
 import com.hitachivantara.security.web.impl.client.csrf.jaxrsv1.util.SessionCookiesFilter;
 import com.sun.jersey.api.client.Client;
+import com.sun.jersey.api.client.ClientHandlerException;
 import com.sun.jersey.api.client.ClientResponse;
 import com.sun.jersey.api.client.WebResource;
 import com.sun.jersey.api.client.WebResource.Builder;
@@ -27,7 +28,6 @@ import com.sun.jersey.api.json.JSONConfiguration;
 import com.sun.jersey.core.header.FormDataContentDisposition;
 import com.sun.jersey.core.util.MultivaluedMapImpl;
 import com.sun.jersey.multipart.FormDataMultiPart;
-import com.sun.mail.iap.Response;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.HelpFormatter;
 import org.apache.commons.cli.Options;
@@ -46,6 +46,7 @@ import org.pentaho.platform.util.RepositoryPathEncoder;
 
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
+import javax.ws.rs.core.Response;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -58,14 +59,18 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Locale;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
  * Handles the parsing of command line arguments and creates an import process based upon them
- *
- * @author <a href="mailto:dkincade@pentaho.com">David M. Kincade</a>
  */
+// java:S106 - this is the import-export.sh CLI: System.out/System.err is its user interface, not logging.
+@SuppressWarnings( "java:S106" )
 public class CommandLineProcessor {
 
   private static final String API_CSRF_TOKEN = "/api/csrf/token";
@@ -76,6 +81,9 @@ public class CommandLineProcessor {
   private static final String API_REPO_FILES_BACKUP = "/api/repo/files/backup";
   private static final String API_AUTHORIZATION_ACTION_IS_AUTHORIZED = "/api/authorization/action/isauthorized";
   private static final String API_REPO_FILES_SYSTEM_RESTORE = "/api/repo/files/systemRestore";
+
+  private static final String ERROR_INVALID_LOG_FILE_PATH_KEY = "CommandLineProcessor.ERROR_0009_INVALID_LOG_FILE_PATH";
+  private static final String ERROR_INVALID_RESPONSE_KEY = "CommandLineProcessor.ERROR_0002_INVALID_RESPONSE";
 
   private static final String MULTIPART_FIELD_OVERWRITE = "overwrite";
   private static final String MULTIPART_FIELD_DOMAIN_ID = "domainId";
@@ -374,7 +382,7 @@ public class CommandLineProcessor {
         writeToFile( message, logFile );
       }
     } else {
-      System.out.println( Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0002_INVALID_RESPONSE" ) );
+      System.out.println( Messages.getInstance().getErrorString( ERROR_INVALID_RESPONSE_KEY ) );
     }
   }
 
@@ -510,7 +518,7 @@ public class CommandLineProcessor {
         }
         zipInputStream.close();
 
-        part.field( MULTIPART_FIELD_OVERWRITE, "true".equals( overwrite ) ? "true" : "false",
+        part.field( MULTIPART_FIELD_OVERWRITE, Boolean.toString( "true".equals( overwrite ) ),
             MediaType.MULTIPART_FORM_DATA_TYPE );
         part.field( MULTIPART_FIELD_DOMAIN_ID, domainId, MediaType.MULTIPART_FORM_DATA_TYPE );
         part.field( MULTIPART_FIELD_METADATA_FILE, metadataFileInZipInputStream, MediaType.MULTIPART_FORM_DATA_TYPE );
@@ -530,7 +538,7 @@ public class CommandLineProcessor {
       } else {
         FileInputStream metadataDatasourceInputStream = new FileInputStream( metadataDatasourceFile );
 
-        part.field( MULTIPART_FIELD_OVERWRITE, "true".equals( overwrite ) ? "true" : "false",
+        part.field( MULTIPART_FIELD_OVERWRITE, Boolean.toString( "true".equals( overwrite ) ),
             MediaType.MULTIPART_FORM_DATA_TYPE );
         part.field( MULTIPART_FIELD_DOMAIN_ID, domainId, MediaType.MULTIPART_FORM_DATA_TYPE );
         part.field( MULTIPART_FIELD_METADATA_FILE, metadataDatasourceInputStream, MediaType.MULTIPART_FORM_DATA_TYPE );
@@ -579,7 +587,8 @@ public class CommandLineProcessor {
     String parms = "Datasource=" + datasourceName + ";overwrite=" + overwrite;
 
     FormDataMultiPart part = new FormDataMultiPart();
-    part.field( MULTIPART_FIELD_OVERWRITE, "true".equals( overwrite ) ? "true" : "false", MediaType.MULTIPART_FORM_DATA_TYPE );
+    part.field( MULTIPART_FIELD_OVERWRITE, Boolean.toString( "true".equals( overwrite ) ),
+      MediaType.MULTIPART_FORM_DATA_TYPE );
 
     if ( catalogName != null ) {
       part.field( MULTIPART_FIELD_CATALOG_NAME, catalogName, MediaType.MULTIPART_FORM_DATA_TYPE );
@@ -589,7 +598,7 @@ public class CommandLineProcessor {
     }
     part.field( MULTIPART_FIELD_PARAMETERS, parms, MediaType.MULTIPART_FORM_DATA_TYPE );
 
-    part.field( MULTIPART_FIELD_XMLA_ENABLED_FLAG, "true".equals( xmlaEnabledFlag ) ? "true" : "false",
+    part.field( MULTIPART_FIELD_XMLA_ENABLED_FLAG, Boolean.toString( "true".equals( xmlaEnabledFlag ) ),
         MediaType.MULTIPART_FORM_DATA_TYPE );
     part.field( MULTIPART_FIELD_UPLOAD_ANALYSIS, inputStream, MediaType.MULTIPART_FORM_DATA_TYPE );
 
@@ -677,12 +686,12 @@ public class CommandLineProcessor {
         String permission = getOptionValue( INFO_OPTION_PERMISSION_NAME, false, true );
 
         part.field( MULTIPART_FIELD_IMPORT_DIR, path, MediaType.MULTIPART_FORM_DATA_TYPE );
-        part.field( MULTIPART_FIELD_OVERWRITE_ACL_PERMISSIONS, "true".equals( overwrite ) ? "true" : "false",
+        part.field( MULTIPART_FIELD_OVERWRITE_ACL_PERMISSIONS, Boolean.toString( "true".equals( overwrite ) ),
             MediaType.MULTIPART_FORM_DATA_TYPE );
-        part.field( MULTIPART_FIELD_RETAIN_OWNERSHIP, "true".equals( retainOwnership ) ? "true" : "false",
+        part.field( MULTIPART_FIELD_RETAIN_OWNERSHIP, Boolean.toString( "true".equals( retainOwnership ) ),
             MediaType.MULTIPART_FORM_DATA_TYPE );
         part.field( MULTIPART_FIELD_CHAR_SET, charSet == null ? StandardCharsets.UTF_8.name() : charSet );
-        part.field( MULTIPART_FIELD_APPLY_ACL_PERMISSIONS, "true".equals( permission ) ? "true" : "false",
+        part.field( MULTIPART_FIELD_APPLY_ACL_PERMISSIONS, Boolean.toString( "true".equals( permission ) ),
             MediaType.MULTIPART_FORM_DATA_TYPE );
         part.field( MULTIVALUE_FIELD_LOG_LEVEL, StringUtils.isEmpty( logLevel ) ? DEFAULT_LOG_LEVEL : logLevel );
         part.field( MULTIPART_FIELD_FILE_UPLOAD, in, MediaType.MULTIPART_FORM_DATA_TYPE );
@@ -718,35 +727,148 @@ public class CommandLineProcessor {
     }
   }
 
+  /**
+   * Builds a human-readable description of a throwable and its cause chain so that exceptions without a message (a
+   * frequent case for connection failures) still produce actionable output. Circular cause chains are traversed safely.
+   *
+   * @param throwable the throwable to describe
+   * @return a non-blank description of the throwable
+   */
+  @VisibleForTesting
+  String describeThrowable( Throwable throwable ) {
+    StringBuilder description = new StringBuilder();
+    Set<Throwable> visited = Collections.newSetFromMap( new IdentityHashMap<>() );
+    Throwable current = throwable;
+    while ( current != null && visited.add( current ) ) {
+      if ( description.length() > 0 ) {
+        description.append( " -> " );
+      }
+      description.append( current.getClass().getSimpleName() );
+      if ( StringUtils.isNotBlank( current.getMessage() ) ) {
+        description.append( ": " ).append( current.getMessage() );
+      }
+      current = current.getCause();
+    }
+    return description.toString();
+  }
+
+  /**
+   * Converts an import/export HTTP response into the corresponding console and log-file message.
+   * <p>
+   * Server-error responses preserve the server's plain-text explanation without the informational response prefix so
+   * restore failures remain actionable at the command line.
+   *
+   * @param logFile the command log destination
+   * @param path the imported or exported file path
+   * @param response the HTTP response to report
+   * @param requestType the operation that produced the response
+   */
   @VisibleForTesting
   void logResponseMessage( String logFile, String path, ClientResponse response, RequestType requestType ) {
-    boolean badLogFilePath = false;
-    if ( response.getStatus() == ClientResponse.Status.OK.getStatusCode() ) {
-      errorMessage = Messages.getInstance().getString( "CommandLineProcessor.INFO_" + requestType.toString() + "_SUCCESSFUL" );
-    } else if ( response.getStatus() == ClientResponse.Status.FORBIDDEN.getStatusCode() ) {
-      errorMessage = Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0007_FORBIDDEN", path );
-    } else if ( response.getStatus() == ClientResponse.Status.NOT_FOUND.getStatusCode() ) {
-      errorMessage =
-          Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0004_UNKNOWN_SOURCE", path );
-    } else if ( response.getStatus() == ClientResponse.Status.BAD_REQUEST.getStatusCode() ) {
-      errorMessage =
-          Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0009_INVALID_LOG_FILE_PATH", logFile );
-      badLogFilePath = true;
-    }
-    StringBuilder message = new StringBuilder( errorMessage );
-    if ( !badLogFilePath ) {
-      message.append( System.getProperty( "line.separator" ) );
-      if ( response.hasEntity() ) {
-        message.append( Messages.getInstance().getString( "CommandLineProcessor.INFO_REST_RESPONSE_RECEIVED",
-            response.getEntity( String.class ) ) );
-      }
+    int status = response.getStatus();
+    String statusMessage = resolveResponseStatusMessage( logFile, path, status, requestType );
+    setErrorMessage( statusMessage );
+
+    StringBuilder message = new StringBuilder( statusMessage );
+    if ( status == Response.Status.BAD_REQUEST.getStatusCode() ) {
       System.out.println( message );
-      if ( StringUtils.isNotBlank( logFile ) ) {
-        writeToFile( message.append( System.lineSeparator() ).toString(), logFile );
-      }
-    } else {
-      System.out.println( message );
+      return;
     }
+
+    boolean serverError = status == Response.Status.INTERNAL_SERVER_ERROR.getStatusCode();
+    message.append( System.getProperty( "line.separator" ) );
+    boolean detailAppended =
+      response.hasEntity() && appendResponseDetail( message, response, requestType, serverError );
+    if ( serverError && !detailAppended ) {
+      // ERROR_0012_SERVER_ERROR announces an explanation that is not there; use the variant that does not. This is
+      // only reached when nothing usable was appended above, so datasource import details are never discarded.
+      message.setLength( 0 );
+      message.append( Messages.getInstance().getErrorString(
+        "CommandLineProcessor.ERROR_0014_SERVER_ERROR_NO_DETAIL", requestType.toString().toLowerCase( Locale.ROOT ) ) );
+    }
+    System.out.println( message );
+    if ( StringUtils.isNotBlank( logFile ) ) {
+      writeToFile( message.append( System.lineSeparator() ).toString(), logFile );
+    }
+  }
+
+  /**
+   * Resolves the headline message for an import/export HTTP response status.
+   *
+   * @param logFile the command log destination
+   * @param path the imported or exported file path
+   * @param status the HTTP response status code
+   * @param requestType the operation that produced the response
+   * @return the localized message describing the status
+   */
+  private String resolveResponseStatusMessage( String logFile, String path, int status, RequestType requestType ) {
+    if ( status == Response.Status.OK.getStatusCode() ) {
+      return Messages.getInstance().getString( "CommandLineProcessor.INFO_" + requestType.toString() + "_SUCCESSFUL" );
+    }
+    if ( status == Response.Status.FORBIDDEN.getStatusCode() ) {
+      return Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0007_FORBIDDEN", path );
+    }
+    if ( status == Response.Status.NOT_FOUND.getStatusCode() ) {
+      return Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0004_UNKNOWN_SOURCE", path );
+    }
+    if ( status == Response.Status.BAD_REQUEST.getStatusCode() ) {
+      return Messages.getInstance().getErrorString( ERROR_INVALID_LOG_FILE_PATH_KEY, logFile );
+    }
+    if ( status == Response.Status.INTERNAL_SERVER_ERROR.getStatusCode() ) {
+      return Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0012_SERVER_ERROR",
+        requestType.toString().toLowerCase( Locale.ROOT ) );
+    }
+    // Fallback for any other unexpected HTTP status
+    return "Unexpected HTTP response status: " + status;
+  }
+
+  /**
+   * Appends the response body, or the details derived from it, to the message.
+   *
+   * @param message the message being built
+   * @param response the HTTP response, which must have an entity
+   * @param requestType the operation that produced the response
+   * @param serverError whether the response is an HTTP 500
+   * @return {@code true} when a detail was appended
+   */
+  private boolean appendResponseDetail( StringBuilder message, ClientResponse response, RequestType requestType,
+                                        boolean serverError ) {
+    String responseBody = response.getEntity( String.class );
+
+    // Keep 10.2's raw datasource response details, including numeric publish status codes.
+    if ( requestType == RequestType.IMPORT && StringUtils.isNotBlank( responseBody ) ) {
+      message.append( describeRestResponse( responseBody ) );
+      return true;
+    }
+    if ( serverError ) {
+      // Only curated server explanations are appended, and those are sent as text/plain. Container-rendered error
+      // pages carry no information the operator can act on, so they are dropped.
+      boolean curatedExplanation = isPlainText( response ) && StringUtils.isNotBlank( responseBody );
+      if ( curatedExplanation ) {
+        message.append( StringUtils.trimToEmpty( responseBody ) );
+      }
+      return curatedExplanation;
+    }
+    message.append( describeRestResponse( responseBody ) );
+    return true;
+  }
+
+  private String describeRestResponse( String responseBody ) {
+    return Messages.getInstance().getString( "CommandLineProcessor.INFO_REST_RESPONSE_RECEIVED", responseBody );
+  }
+
+  /**
+   * Indicates whether a response body is plain text, and therefore a message intended for the operator rather than a
+   * container-rendered error page.
+   *
+   * @param response the HTTP response to inspect
+   * @return {@code true} when the response media type is {@code text/plain}
+   */
+  private boolean isPlainText( ClientResponse response ) {
+    MediaType mediaType = response.getType();
+    return mediaType != null
+      && MediaType.TEXT_PLAIN_TYPE.getType().equalsIgnoreCase( mediaType.getType() )
+      && MediaType.TEXT_PLAIN_TYPE.getSubtype().equalsIgnoreCase( mediaType.getSubtype() );
   }
 
   /**
@@ -797,9 +919,9 @@ public class CommandLineProcessor {
         writeToFile( message, logFile );
       }
     } else if ( response != null && response.getStatus() == 400 ) {
-      System.out.println( Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0009_INVALID_LOG_FILE_PATH", logFile ) );
+      System.out.println( Messages.getInstance().getErrorString( ERROR_INVALID_LOG_FILE_PATH_KEY, logFile ) );
     } else {
-      System.out.println( Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0002_INVALID_RESPONSE" ) );
+      System.out.println( Messages.getInstance().getErrorString( ERROR_INVALID_RESPONSE_KEY ) );
     }
   }
 
@@ -836,6 +958,9 @@ public class CommandLineProcessor {
 
     String importURL = contextURL + API_REPO_FILES_SYSTEM_RESTORE;
     File fileIS = new File( filePath );
+    // Once the POST is attempted the server may already be restoring, so a lost connection no longer proves that the
+    // restore stopped; before that point it proves the restore never started.
+    boolean restoreSubmitted = false;
     try ( InputStream in = Files.newInputStream( fileIS.toPath() );
           FormDataMultiPart part = new FormDataMultiPart() ) {
       initRestService( contextURL );
@@ -847,21 +972,22 @@ public class CommandLineProcessor {
 
       part.field( MULTIPART_FIELD_FILE_UPLOAD, in, MediaType.MULTIPART_FORM_DATA_TYPE );
       String overwrite = getOptionValue( INFO_OPTION_OVERWRITE_NAME, true, false );
-      part.field( MULTIPART_FIELD_OVERWRITE_FILE, "true".equals( overwrite ) ? "true" : "false",
+      part.field( MULTIPART_FIELD_OVERWRITE_FILE, Boolean.toString( "true".equals( overwrite ) ),
           MediaType.MULTIPART_FORM_DATA_TYPE );
       String applyAclSettings = getOptionValue( INFO_OPTION_APPLY_ACL_SETTINGS_NAME, false, true );
-      part.field( MULTIPART_FIELD_APPLY_ACL_SETTINGS, !"false".equals( applyAclSettings ) ? "true" : "false",
+      part.field( MULTIPART_FIELD_APPLY_ACL_SETTINGS, Boolean.toString( !"false".equals( applyAclSettings ) ),
           MediaType.MULTIPART_FORM_DATA_TYPE );
       String overwriteAclSettings = getOptionValue( INFO_OPTION_OVERWRITE_ACL_SETTINGS_NAME, false, true );
-      part.field( MULTIPART_FIELD_OVERWRITE_ACL_SETTINGS, "true".equals( overwriteAclSettings ) ? "true" : "false",
+      part.field( MULTIPART_FIELD_OVERWRITE_ACL_SETTINGS, Boolean.toString( "true".equals( overwriteAclSettings ) ),
           MediaType.MULTIPART_FORM_DATA_TYPE );
       part.field( MULTIVALUE_FIELD_LOG_FILE, logFile, MediaType.MULTIPART_FORM_DATA_TYPE );
       part.field( MULTIVALUE_FIELD_LOG_LEVEL, logLevel != null && logLevel.length() > 0 ? logLevel : DEFAULT_LOG_LEVEL, MediaType.MULTIPART_FORM_DATA_TYPE );
       part.field( MULTIVALUE_FIELD_BACKUP_BUNDLE_PATH, filePath, MediaType.MULTIPART_FORM_DATA_TYPE );
+      restoreSubmitted = true;
       // Response response
       ClientResponse response = resource.type( MediaType.MULTIPART_FORM_DATA ).post( ClientResponse.class, part );
-      if ( response != null && response.getStatus() == Response.BAD ) {
-        errorMessage = Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0009_INVALID_LOG_FILE_PATH", logFile );
+      if ( response != null && response.getStatus() == Response.Status.BAD_REQUEST.getStatusCode() ) {
+        setErrorMessage( Messages.getInstance().getErrorString( ERROR_INVALID_LOG_FILE_PATH_KEY, logFile ) );
         System.out.println( errorMessage );
       } else if ( response != null ) {
         logResponseMessage( logFile, filePath, response, RequestType.RESTORE );
@@ -872,10 +998,19 @@ public class CommandLineProcessor {
       System.err.println( message );
       log.error( message );
       writeToFile( message, logFile );
+    } catch ( ClientHandlerException pe ) {
+      String message = Messages.getInstance().getErrorString( restoreSubmitted
+          ? "CommandLineProcessor.ERROR_0013_RESTORE_CONNECTION_LOST"
+          : "CommandLineProcessor.ERROR_0015_RESTORE_NOT_STARTED",
+        describeThrowable( pe ) );
+      System.err.println( message );
+      log.error( message, pe );
+      writeToFile( message, logFile );
     } catch ( Exception e ) {
-      System.err.println( e.getMessage() );
-      log.error( e.getMessage() );
-      writeToFile( e.getMessage(), logFile );
+      String message = describeThrowable( e );
+      System.err.println( message );
+      log.error( message, e );
+      writeToFile( message, logFile );
     } finally {
       // cleanup the jersey resources
       if( client != null ) {
@@ -902,8 +1037,8 @@ public class CommandLineProcessor {
     }
     String logFile = getOptionValue( INFO_OPTION_LOGFILE_NAME, false, true );
     String exportURL =
-        contextURL + API_REPO_FILES + effPath + "/download?withManifest=" + ( "false".equals( withManifest )
-            ? "false" : "true" );
+        contextURL + API_REPO_FILES + effPath + "/download?withManifest="
+          + Boolean.toString( !"false".equals( withManifest ) );
 
     // Output file is validated before executing
     String outputFile = getOptionValue( INFO_OPTION_FILEPATH_NAME, true, false );
@@ -931,10 +1066,14 @@ public class CommandLineProcessor {
       }
       System.out.println( Messages.getInstance().getString( "CommandLineProcessor.INFO_EXPORT_SUCCESSFUL" ) );
     } else if ( response != null && response.getStatus() == 403 ) {
-      errorMessage = Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0007_FORBIDDEN", path );
+      setErrorMessage( Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0007_FORBIDDEN", path ) );
       System.out.println( errorMessage );
     } else if ( response != null && response.getStatus() == 404 ) {
-      errorMessage = Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0004_UNKNOWN_SOURCE", path );
+      setErrorMessage(
+        Messages.getInstance().getErrorString( "CommandLineProcessor.ERROR_0004_UNKNOWN_SOURCE", path ) );
+      System.out.println( errorMessage );
+    } else {
+      setErrorMessage( Messages.getInstance().getErrorString( ERROR_INVALID_RESPONSE_KEY ) );
       System.out.println( errorMessage );
     }
   }
@@ -984,6 +1123,10 @@ public class CommandLineProcessor {
 
   public static String getErrorMessage() {
     return errorMessage;
+  }
+
+  private static void setErrorMessage( String message ) {
+    errorMessage = message;
   }
 
   /**
