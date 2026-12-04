@@ -55,6 +55,17 @@ public interface IPdiContentProvider {
   Map<String, String> getVariables( String kettleFilePath );
 
   /**
+   * lists variables for a ktr/kjb file in a Project context
+   *
+   * @param kettleFilePath ktr/kjb filePath
+   * @param projectDir canonical Project directory
+   * @return list of variables' name
+   */
+  default Map<String, String> getVariables( String kettleFilePath, String projectDir ) {
+    return getVariables( kettleFilePath );
+  }
+
+  /**
    * lists user input parameters for a given FileObject
    * 
    * @param fileObject
@@ -74,5 +85,16 @@ public interface IPdiContentProvider {
    */
   default Map<String, String> getVariables( Object fileObject ) {
     return new HashMap<>();
+  }
+
+  /**
+   * lists variables for a ktr/kjb FileObject in a Project context
+   *
+   * @param fileObject ktr/kjb FileObject
+   * @param projectDir canonical Project directory
+   * @return list of variables' name
+   */
+  default Map<String, String> getVariables( Object fileObject, String projectDir ) {
+    return getVariables( fileObject );
   }
 }
