@@ -648,6 +648,8 @@ public class RepositoryResource extends AbstractJaxRSResource {
   @Facet ( name = "Unsupported" )
   public ExecutableFileTypeDtoWrapper getExecutableTypes() {
     ArrayList<ExecutableFileTypeDto> executableTypes = new ArrayList<>();
+    final boolean userCanEdit = canEdit();
+
     for ( String contentType : pluginManager.getContentTypes() ) {
       IContentInfo contentInfo = pluginManager.getContentTypeInfo( contentType );
       ExecutableFileTypeDto executableFileType = new ExecutableFileTypeDto();
@@ -655,7 +657,7 @@ public class RepositoryResource extends AbstractJaxRSResource {
       executableFileType.setExtension( contentInfo.getExtension() );
       executableFileType.setTitle( contentInfo.getTitle() );
       executableFileType.setCanSchedule( hasOperationId( contentInfo.getOperations(), "SCHEDULE_NEW" ) );
-      executableFileType.setCanEdit( hasOperationId( contentInfo.getOperations(), "EDIT" ) );
+      executableFileType.setCanEdit( userCanEdit && hasOperationId( contentInfo.getOperations(), "EDIT" ) );
       executableTypes.add( executableFileType );
     }
 
