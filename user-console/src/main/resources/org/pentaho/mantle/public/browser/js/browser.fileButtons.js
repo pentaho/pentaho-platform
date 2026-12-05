@@ -45,27 +45,32 @@ define([
         },
         {
           id: "editButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_edit'),
           handler: $.proxy(that.editHandler, that)
         },
         {id: "separator"},
         {
           id: "cutbutton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_cut'),
           handler: $.proxy(that.cutHandler, that)
         },
         {
           id: "copyButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_copy'),
           handler: $.proxy(that.copyHandler, that)
         },
         {
           id: "deleteButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_delete'),
           handler: $.proxy(that.deleteHandler, that)
         },
         {
           id: "renameButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_rename'),
           handler: $.proxy(that.renameHandler, that)
         },
@@ -78,6 +83,7 @@ define([
         {id: "optional-separator"},
         {
           id: "shareButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_share'),
           handler: $.proxy(that.shareHandler, that)
         },
@@ -105,6 +111,23 @@ define([
     browserUtils: null,
 
     buttons: [],
+
+    canEdit: true,
+
+    /**
+     * Hides the content-changing buttons when the user lacks the edit permission. The state is kept, so
+     * the buttons stay hidden when other code shows them again, see enableButtons.
+     *
+     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     */
+    hideRestrictedButtons: function (canEdit) {
+      this.canEdit = canEdit;
+      if (!canEdit) {
+        $(this.buttons.filter(function (button) { return button.requiresEdit; })
+          .map(function (button) { return "#" + button.id; }).join(",")).hide();
+      }
+      BrowserUtils.hideEmptySeparators();
+    },
 
     favoriteItems: [],
 
@@ -152,6 +175,7 @@ define([
         $('#downloadButton').hide();
         $('#optional-separator').hide();
       }
+      this.hideRestrictedButtons(this.canEdit);
     },
 
     eventLogger: function (event) {
@@ -196,7 +220,7 @@ define([
         //TODO for now, "Open" and "Open in new window" buttons are always enabled. Extension support/error dialog is handled in SolutionBrowserPanel.
         if (buttonDef.id !== "openButton" && buttonDef.id !== "openNewButton") {
           let target;
-          if ( buttonDef.id == "separator" ){
+          if (buttonDef.id == "separator") {
             target = $(".separator");
           } else {
             target = $("#" + buttonDef.id);
@@ -204,13 +228,14 @@ define([
 
           target.prop("disabled", !enableButtons);
 
-          if( !enableButtons ){
+          if (!enableButtons) {
             target.hide();
           } else {
             target.show();
           }
         }
       });
+      this.hideRestrictedButtons(this.canEdit);
     },
 
     eventLogger: function (event) {
@@ -224,6 +249,7 @@ define([
       else {
         $('#copyButton').hide();
       }
+      this.hideRestrictedButtons(this.canEdit);
     },
 
     // Listen for changes in favorites. Do not update list immediately.
@@ -283,6 +309,7 @@ define([
       else {
         $('#editButton').hide();
       }
+      this.hideRestrictedButtons(this.canEdit);
     },
 
     toggleFavoriteContext: function (path) {
