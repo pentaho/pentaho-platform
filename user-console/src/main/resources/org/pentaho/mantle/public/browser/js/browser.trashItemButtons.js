@@ -13,9 +13,10 @@
 
 
 define([
+  "./browser.utils",
   "common-ui/jquery-pentaho-i18n",
   "common-ui/jquery"
-], function () {
+], function (BrowserUtils) {
 
   var local = {
 
@@ -28,12 +29,14 @@ define([
       that.buttons = [
         {
           id: "restore",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_restore'),
           handler: $.proxy(that.restoreHandler, that)
         },
 
         {
           id: "permDel",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_permDelete'),
           handler: $.proxy(that.permDeleteHandler, that)
         }
@@ -43,6 +46,23 @@ define([
     },
 
     buttons: [],
+
+    canEdit: true,
+
+    /**
+     * Hides the content-changing buttons when the user lacks the edit permission. The state is kept, so
+     * the buttons stay hidden when other code shows them again, see enableButtons.
+     *
+     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     */
+    hideRestrictedButtons: function (canEdit) {
+      this.canEdit = canEdit;
+      if (!canEdit) {
+        $(this.buttons.filter(function (button) { return button.requiresEdit; })
+          .map(function (button) { return "#" + button.id; }).join(",")).hide();
+      }
+      BrowserUtils.hideEmptySeparators();
+    },
 
     initEventHandlers: function () {
       // listen for file action events

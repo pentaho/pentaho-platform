@@ -95,7 +95,7 @@
 
   var FileBrowser = null;
 
-  function initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate) {
+  function initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate, canEdit) {
     require(["mantle/browser/browser", "pentaho/csrf/service"], function (pentahoFileBrowser, csrfService) {
       FileBrowser = pentahoFileBrowser;
       FileBrowser.setOpenFileHandler(openRepositoryFile);
@@ -106,6 +106,7 @@
       FileBrowser.setCanPublish(canPublish);
       FileBrowser.setCanRead(canRead);
       FileBrowser.setCanCreate(canCreate);
+      FileBrowser.setCanEdit(canEdit);
 
       var open_dir = window.parent.HOME_FOLDER;
       var initialFolderResourceUrl = CONTEXT_PATH + "api/mantle/session-variable?key=scheduler_folder";
@@ -393,10 +394,25 @@
       type: "GET",
       async: true,
       success: function (response) {
-        initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, (response == "true") );
+        checkCanEdit(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, (response == "true") );
       },
       error: function (response) {
-        initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, false);
+        checkCanEdit(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, false);
+      }
+    });
+  }
+
+  // The edit-permission configured in pentaho.xml decides which content-changing actions are shown
+  function checkCanEdit(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate) {
+    $.ajax({
+      url: CONTEXT_PATH + "api/repo/files/canEdit",
+      type: "GET",
+      async: true,
+      success: function (response) {
+        initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate, (response == "true") );
+      },
+      error: function (response) {
+        initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate, false);
       }
     });
   }
