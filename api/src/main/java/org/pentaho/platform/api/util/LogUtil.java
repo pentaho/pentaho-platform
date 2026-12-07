@@ -111,6 +111,21 @@ public class LogUtil {
    */
   public static AppenderRegistration addAppenderWithLevel( Appender appender, Logger logger, Level level,
                                                             Filter filter ) {
+    return addAppenderWithLevel( appender, logger, level, filter, false );
+  }
+
+  /**
+   * Same as {@link #addAppenderWithLevel(Appender, Logger, Level, Filter)} but allows keeping events flowing to
+   * appenders of loggers that were explicitly configured as ancestors of the supplied logger (e.g. a "mondrian"
+   * logger declared in log4j2.xml). Events are still never forwarded to the root logger unless such an ancestor is
+   * configured, so temporarily raising the level does not leak into the default log files.
+   *
+   * @param honorConfiguredAncestors
+   *          - true to keep the logger additive when a non-root ancestor logger is explicitly configured, so that the
+   *          administrator's own logging configuration keeps receiving the events
+   */
+  public static AppenderRegistration addAppenderWithLevel( Appender appender, Logger logger, Level level,
+                                                            Filter filter, boolean honorConfiguredAncestors ) {
     LoggerContext ctx = (LoggerContext) LogManager.getContext( false );
     Configuration config = ctx.getConfiguration();
     LoggerConfigKey key = new LoggerConfigKey( ctx, logger.getName() );
@@ -121,11 +136,12 @@ public class LogUtil {
       if ( managedLoggerConfig == null ) {
         LoggerConfig loggerConfig = config.getLoggers().get( logger.getName() );
         boolean created = loggerConfig == null;
+        boolean additive = honorConfiguredAncestors && hasConfiguredAncestor( config, logger.getName() );
         Level previousLevel = null;
         boolean previousAdditivity = false;
         if ( created ) {
           LoggerConfig parentConfig = config.getLoggerConfig( logger.getName() );
-          loggerConfig = new LoggerConfig( logger.getName(), level, false );
+          loggerConfig = new LoggerConfig( logger.getName(), level, additive );
           loggerConfig.setParent( parentConfig );
           config.addLogger( logger.getName(), loggerConfig );
         } else {
@@ -133,7 +149,7 @@ public class LogUtil {
           previousAdditivity = loggerConfig.isAdditive();
         }
         managedLoggerConfig = new ManagedLoggerConfig( config, loggerConfig, created, previousLevel,
-          previousAdditivity );
+          previousAdditivity, additive );
       }
 
       try {
@@ -152,6 +168,18 @@ public class LogUtil {
       }
     }
     return new AppenderRegistration( key, appender );
+  }
+
+  private static boolean hasConfiguredAncestor( Configuration config, String loggerName ) {
+    String name = loggerName;
+    int index;
+    while ( ( index = name.lastIndexOf( '.' ) ) > 0 ) {
+      name = name.substring( 0, index );
+      if ( config.getLoggers().containsKey( name ) ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public static final class AppenderRegistration implements AutoCloseable {
@@ -191,22 +219,24 @@ public class LogUtil {
     private final boolean created;
     private final Level previousLevel;
     private final boolean previousAdditivity;
+    private final boolean additive;
     private final Map<String, Appender> appenders = new HashMap<>();
     private final Map<String, Level> appenderLevels = new HashMap<>();
 
     private ManagedLoggerConfig( Configuration configuration, LoggerConfig loggerConfig, boolean created,
-                                 Level previousLevel, boolean previousAdditivity ) {
+                                 Level previousLevel, boolean previousAdditivity, boolean additive ) {
       this.configuration = configuration;
       this.loggerConfig = loggerConfig;
       this.created = created;
       this.previousLevel = previousLevel;
       this.previousAdditivity = previousAdditivity;
+      this.additive = additive;
     }
 
     private void addAppender( Appender appender, Level level, Filter filter ) {
       appender.start();
       configuration.addAppender( appender );
-      loggerConfig.setAdditive( false );
+      loggerConfig.setAdditive( additive );
       loggerConfig.addAppender( appender, level, filter );
       appenders.put( appender.getName(), appender );
       appenderLevels.put( appender.getName(), level );

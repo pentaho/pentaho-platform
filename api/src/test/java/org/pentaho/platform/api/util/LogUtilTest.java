@@ -148,6 +148,59 @@ class LogUtilTest {
   }
 
   @Test
+  void addAppenderWithLevelHonoringAncestorsDoesNotPropagateToRootWhenNoAncestorIsConfigured() {
+    String loggerName = "org.pentaho.test.noancestor." + UUID.randomUUID();
+    Logger logger = LogManager.getLogger( loggerName );
+    LoggerContext context = (LoggerContext) LogManager.getContext( false );
+    Configuration configuration = context.getConfiguration();
+    StringWriter output = new StringWriter();
+    Appender appender = LogUtil.makeAppender( loggerName + ".appender", output, "%m" );
+
+    try ( LogUtil.AppenderRegistration ignored =
+            LogUtil.addAppenderWithLevel( appender, logger, Level.DEBUG, null, true ) ) {
+      assertFalse( configuration.getLoggers().get( loggerName ).isAdditive() );
+    }
+
+    assertFalse( configuration.getLoggers().containsKey( loggerName ) );
+  }
+
+  @Test
+  void addAppenderWithLevelHonoringAncestorsPropagatesToAConfiguredAncestor() {
+    String parentLoggerName = "org.pentaho.test.honor." + UUID.randomUUID();
+    String loggerName = parentLoggerName + ".child.grandchild";
+    LoggerContext context = (LoggerContext) LogManager.getContext( false );
+    Configuration configuration = context.getConfiguration();
+    LoggerConfig parentLoggerConfig = new LoggerConfig( parentLoggerName, Level.DEBUG, false );
+    StringWriter parentOutput = new StringWriter();
+    Appender parentAppender = LogUtil.makeAppender( parentLoggerName + ".appender", parentOutput, "%m" );
+    parentAppender.start();
+    configuration.addAppender( parentAppender );
+    parentLoggerConfig.addAppender( parentAppender, Level.DEBUG, null );
+    configuration.addLogger( parentLoggerName, parentLoggerConfig );
+    context.updateLoggers();
+
+    StringWriter childOutput = new StringWriter();
+    Appender childAppender = LogUtil.makeAppender( loggerName + ".appender", childOutput, "%m" );
+    Logger logger = LogManager.getLogger( loggerName );
+
+    try ( LogUtil.AppenderRegistration ignored =
+            LogUtil.addAppenderWithLevel( childAppender, logger, Level.DEBUG, null, true ) ) {
+      logger.debug( "mondrian_event" );
+
+      assertEquals( "mondrian_event", childOutput.toString() );
+      assertEquals( "mondrian_event", parentOutput.toString() );
+      assertTrue( configuration.getLoggers().get( loggerName ).isAdditive() );
+    } finally {
+      configuration.removeLogger( parentLoggerName );
+      configuration.getAppenders().remove( parentAppender.getName() );
+      parentAppender.stop();
+      context.updateLoggers();
+    }
+
+    assertFalse( configuration.getLoggers().containsKey( loggerName ) );
+  }
+
+  @Test
   void removeAppenderUnregistersAppenderFromConfiguration() {
     String loggerName = "org.pentaho.test.remove." + UUID.randomUUID();
     Logger logger = LogManager.getLogger( loggerName );
