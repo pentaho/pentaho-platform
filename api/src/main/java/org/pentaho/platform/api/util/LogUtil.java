@@ -20,6 +20,7 @@ import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.Appender;
 import org.apache.logging.log4j.core.Filter;
 import org.apache.logging.log4j.core.Layout;
+import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.WriterAppender;
 import org.apache.logging.log4j.core.config.Configuration;
@@ -117,8 +118,14 @@ public class LogUtil {
   /**
    * Same as {@link #addAppenderWithLevel(Appender, Logger, Level, Filter)} but allows keeping events flowing to
    * appenders of loggers that were explicitly configured as ancestors of the supplied logger (e.g. a "mondrian"
-   * logger declared in log4j2.xml). Events are still never forwarded to the root logger unless such an ancestor is
-   * configured, so temporarily raising the level does not leak into the default log files.
+   * logger declared in log4j2.xml). When no such ancestor is configured, the additional verbosity enabled by this
+   * registration is isolated from the parent appenders (e.g. the root logger), but events at or above the severity
+   * that was originally in effect for the logger are still forwarded, so they keep reaching the default log files.
+   *
+   * <p>
+   * When several registrations are active on the same logger, the strictest request wins: the logger stays additive
+   * only if every active registration asked to honor configured ancestors. The policy is recomputed whenever a
+   * registration is added or closed. A logger that was explicitly configured as non-additive is never made additive.
    *
    * @param honorConfiguredAncestors
    *          - true to keep the logger additive when a non-root ancestor logger is explicitly configured, so that the
@@ -136,12 +143,13 @@ public class LogUtil {
       if ( managedLoggerConfig == null ) {
         LoggerConfig loggerConfig = config.getLoggers().get( logger.getName() );
         boolean created = loggerConfig == null;
-        boolean additive = honorConfiguredAncestors && hasConfiguredAncestor( config, logger.getName() );
         Level previousLevel = null;
         boolean previousAdditivity = false;
+        Level originalEffectiveLevel = null;
         if ( created ) {
           LoggerConfig parentConfig = config.getLoggerConfig( logger.getName() );
-          loggerConfig = new LoggerConfig( logger.getName(), level, additive );
+          originalEffectiveLevel = parentConfig.getLevel();
+          loggerConfig = new SeverityForwardingLoggerConfig( logger.getName(), level, false );
           loggerConfig.setParent( parentConfig );
           config.addLogger( logger.getName(), loggerConfig );
         } else {
@@ -149,11 +157,11 @@ public class LogUtil {
           previousAdditivity = loggerConfig.isAdditive();
         }
         managedLoggerConfig = new ManagedLoggerConfig( config, loggerConfig, created, previousLevel,
-          previousAdditivity, additive );
+          previousAdditivity, originalEffectiveLevel );
       }
 
       try {
-        managedLoggerConfig.addAppender( appender, level, filter );
+        managedLoggerConfig.addAppender( appender, level, filter, honorConfiguredAncestors );
         ctx.updateLoggers();
         if ( newManagedLoggerConfig ) {
           MANAGED_LOGGER_CONFIGS.put( key, managedLoggerConfig );
@@ -170,12 +178,26 @@ public class LogUtil {
     return new AppenderRegistration( key, appender );
   }
 
+  /**
+   * Must be called while holding the lock on {@link #MANAGED_LOGGER_CONFIGS}. Ancestor configurations created by
+   * other active registrations are temporary and do not count: they disappear when that registration closes.
+   */
   private static boolean hasConfiguredAncestor( Configuration config, String loggerName ) {
     String name = loggerName;
     int index;
     while ( ( index = name.lastIndexOf( '.' ) ) > 0 ) {
       name = name.substring( 0, index );
-      if ( config.getLoggers().containsKey( name ) ) {
+      LoggerConfig ancestor = config.getLoggers().get( name );
+      if ( ancestor != null && !isTemporary( config, ancestor ) ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isTemporary( Configuration config, LoggerConfig loggerConfig ) {
+    for ( ManagedLoggerConfig managed : MANAGED_LOGGER_CONFIGS.values() ) {
+      if ( managed.configuration == config && managed.loggerConfig == loggerConfig && managed.created ) {
         return true;
       }
     }
@@ -219,28 +241,51 @@ public class LogUtil {
     private final boolean created;
     private final Level previousLevel;
     private final boolean previousAdditivity;
-    private final boolean additive;
+    private final Level originalEffectiveLevel;
+    private final Map<String, Boolean> honorAncestors = new HashMap<>();
     private final Map<String, Appender> appenders = new HashMap<>();
     private final Map<String, Level> appenderLevels = new HashMap<>();
 
     private ManagedLoggerConfig( Configuration configuration, LoggerConfig loggerConfig, boolean created,
-                                 Level previousLevel, boolean previousAdditivity, boolean additive ) {
+                                 Level previousLevel, boolean previousAdditivity, Level originalEffectiveLevel ) {
       this.configuration = configuration;
       this.loggerConfig = loggerConfig;
       this.created = created;
       this.previousLevel = previousLevel;
       this.previousAdditivity = previousAdditivity;
-      this.additive = additive;
+      this.originalEffectiveLevel = originalEffectiveLevel;
     }
 
-    private void addAppender( Appender appender, Level level, Filter filter ) {
+    private void addAppender( Appender appender, Level level, Filter filter, boolean honorConfiguredAncestors ) {
       appender.start();
       configuration.addAppender( appender );
-      loggerConfig.setAdditive( additive );
       loggerConfig.addAppender( appender, level, filter );
       appenders.put( appender.getName(), appender );
       appenderLevels.put( appender.getName(), level );
+      honorAncestors.put( appender.getName(), honorConfiguredAncestors );
       loggerConfig.setLevel( getEffectiveLevel() );
+      applyPropagation();
+    }
+
+    private void applyPropagation() {
+      boolean additive = isAdditive();
+      loggerConfig.setAdditive( additive );
+      if ( loggerConfig instanceof SeverityForwardingLoggerConfig ) {
+        boolean honorAll = !honorAncestors.isEmpty() && !honorAncestors.containsValue( Boolean.FALSE );
+        ( (SeverityForwardingLoggerConfig) loggerConfig )
+          .setForwardLevel( honorAll && !additive ? originalEffectiveLevel : null );
+      }
+    }
+
+    /**
+     * Strictest request wins: additive only if all active registrations honor configured ancestors. An explicitly
+     * non-additive configuration is never made additive, as that would override the administrator's routing.
+     */
+    private boolean isAdditive() {
+      if ( honorAncestors.isEmpty() || honorAncestors.containsValue( Boolean.FALSE ) ) {
+        return false;
+      }
+      return ( created || previousAdditivity ) && hasConfiguredAncestor( configuration, loggerConfig.getName() );
     }
 
     private void removeAppender( Appender appender ) {
@@ -248,8 +293,10 @@ public class LogUtil {
       configuration.getAppenders().remove( appender.getName() );
       appenders.remove( appender.getName() );
       appenderLevels.remove( appender.getName() );
+      honorAncestors.remove( appender.getName() );
       if ( !appenders.isEmpty() ) {
         loggerConfig.setLevel( getEffectiveLevel() );
+        applyPropagation();
       }
       appender.stop();
     }
@@ -282,6 +329,33 @@ public class LogUtil {
       } else {
         loggerConfig.setLevel( previousLevel );
         loggerConfig.setAdditive( previousAdditivity );
+      }
+    }
+  }
+
+  /**
+   * A non-additive logger configuration that can still forward events to its parent when they are at least as
+   * severe as the supplied level. Used to isolate the verbosity added by a temporary registration without
+   * suppressing the events that were already reaching the parent appenders before it was registered.
+   */
+  private static final class SeverityForwardingLoggerConfig extends LoggerConfig {
+    private volatile Level forwardLevel;
+
+    private SeverityForwardingLoggerConfig( String name, Level level, boolean additive ) {
+      super( name, level, additive );
+    }
+
+    private void setForwardLevel( Level forwardLevel ) {
+      this.forwardLevel = forwardLevel;
+    }
+
+    @Override
+    protected void processLogEvent( LogEvent event, LoggerConfigPredicate predicate ) {
+      super.processLogEvent( event, predicate );
+      Level threshold = forwardLevel;
+      LoggerConfig parent = getParent();
+      if ( threshold != null && !isAdditive() && parent != null && event.getLevel().isMoreSpecificThan( threshold ) ) {
+        parent.log( event );
       }
     }
   }
