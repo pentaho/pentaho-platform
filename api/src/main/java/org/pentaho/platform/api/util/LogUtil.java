@@ -32,6 +32,7 @@ import java.io.StringWriter;
 import java.io.Writer;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Various utility methods for working with log4j2
@@ -178,32 +179,6 @@ public class LogUtil {
     return new AppenderRegistration( key, appender );
   }
 
-  /**
-   * Must be called while holding the lock on {@link #MANAGED_LOGGER_CONFIGS}. Ancestor configurations created by
-   * other active registrations are temporary and do not count: they disappear when that registration closes.
-   */
-  private static boolean hasConfiguredAncestor( Configuration config, String loggerName ) {
-    String name = loggerName;
-    int index;
-    while ( ( index = name.lastIndexOf( '.' ) ) > 0 ) {
-      name = name.substring( 0, index );
-      LoggerConfig ancestor = config.getLoggers().get( name );
-      if ( ancestor != null && !isTemporary( config, ancestor ) ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private static boolean isTemporary( Configuration config, LoggerConfig loggerConfig ) {
-    for ( ManagedLoggerConfig managed : MANAGED_LOGGER_CONFIGS.values() ) {
-      if ( managed.configuration == config && managed.loggerConfig == loggerConfig && managed.created ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   public static final class AppenderRegistration implements AutoCloseable {
     private final LoggerConfigKey key;
     private final Appender appender;
@@ -285,7 +260,33 @@ public class LogUtil {
       if ( honorAncestors.isEmpty() || honorAncestors.containsValue( Boolean.FALSE ) ) {
         return false;
       }
-      return ( created || previousAdditivity ) && hasConfiguredAncestor( configuration, loggerConfig.getName() );
+      return ( created || previousAdditivity ) && hasConfiguredAncestor();
+    }
+
+    /**
+     * Must be called while holding the lock on {@link #MANAGED_LOGGER_CONFIGS}. Ancestor configurations created by
+     * other active registrations are temporary and do not count: they disappear when that registration closes.
+     */
+    private boolean hasConfiguredAncestor() {
+      String name = loggerConfig.getName();
+      int index;
+      while ( ( index = name.lastIndexOf( '.' ) ) > 0 ) {
+        name = name.substring( 0, index );
+        LoggerConfig ancestor = configuration.getLoggers().get( name );
+        if ( ancestor != null && !isTemporary( ancestor ) ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private boolean isTemporary( LoggerConfig ancestor ) {
+      for ( ManagedLoggerConfig managed : MANAGED_LOGGER_CONFIGS.values() ) {
+        if ( managed.configuration == configuration && managed.loggerConfig == ancestor && managed.created ) {
+          return true;
+        }
+      }
+      return false;
     }
 
     private void removeAppender( Appender appender ) {
@@ -339,20 +340,20 @@ public class LogUtil {
    * suppressing the events that were already reaching the parent appenders before it was registered.
    */
   private static final class SeverityForwardingLoggerConfig extends LoggerConfig {
-    private volatile Level forwardLevel;
+    private final AtomicReference<Level> forwardLevel = new AtomicReference<>();
 
     private SeverityForwardingLoggerConfig( String name, Level level, boolean additive ) {
       super( name, level, additive );
     }
 
     private void setForwardLevel( Level forwardLevel ) {
-      this.forwardLevel = forwardLevel;
+      this.forwardLevel.set( forwardLevel );
     }
 
     @Override
     protected void processLogEvent( LogEvent event, LoggerConfigPredicate predicate ) {
       super.processLogEvent( event, predicate );
-      Level threshold = forwardLevel;
+      Level threshold = forwardLevel.get();
       LoggerConfig parent = getParent();
       if ( threshold != null && !isAdditive() && parent != null && event.getLevel().isMoreSpecificThan( threshold ) ) {
         parent.log( event );
