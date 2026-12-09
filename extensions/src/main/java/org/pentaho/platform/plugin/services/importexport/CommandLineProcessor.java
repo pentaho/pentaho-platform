@@ -1052,6 +1052,9 @@ public class CommandLineProcessor {
       String overwriteAclSettings = getOptionValue( INFO_OPTION_OVERWRITE_ACL_SETTINGS_NAME, false, true );
       part.field( MULTIPART_FIELD_OVERWRITE_ACL_SETTINGS, Boolean.toString( "true".equals( overwriteAclSettings ) ),
           MediaType.MULTIPART_FORM_DATA_TYPE );
+      String retainOwnership = getOptionValue( INFO_OPTION_RETAIN_OWNERSHIP_NAME, false, true );
+      part.field( MULTIPART_FIELD_RETAIN_OWNERSHIP, Boolean.toString( "true".equals( retainOwnership ) ),
+          MediaType.MULTIPART_FORM_DATA_TYPE );
       part.field( MULTIVALUE_FIELD_LOG_FILE, logFile, MediaType.MULTIPART_FORM_DATA_TYPE );
       part.field( MULTIVALUE_FIELD_LOG_LEVEL, logLevel != null && logLevel.length() > 0 ? logLevel : DEFAULT_LOG_LEVEL, MediaType.MULTIPART_FORM_DATA_TYPE );
       part.field( MULTIVALUE_FIELD_BACKUP_BUNDLE_PATH, filePath, MediaType.MULTIPART_FORM_DATA_TYPE );

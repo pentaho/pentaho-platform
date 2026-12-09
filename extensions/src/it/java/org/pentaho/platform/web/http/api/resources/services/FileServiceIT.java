@@ -69,6 +69,7 @@ import org.pentaho.platform.web.http.api.resources.utils.RepositoryFileHelper;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;
 import java.nio.channels.IllegalSelectorException;
@@ -564,6 +565,53 @@ public class FileServiceIT {
   @Test
   public void testSystemRestore() throws Exception {
     InputStream inputStreamMock = mock( InputStream.class );
+    RepositoryFileImportBundle bundle = runSystemRestore( () -> fileService.systemRestore( inputStreamMock, "true",
+      "false", "true", systemRestoreLogFile(), Level.OFF.toString(), "SystemBackup.zip" ) );
+
+    assertSame( bundle.getInputStream(), inputStreamMock );
+    assertEquals( "UTF-8", bundle.getCharSet() );
+    assertEquals( RepositoryFile.HIDDEN_BY_DEFAULT, bundle.isHidden() );
+    assertEquals( RepositoryFile.SCHEDULABLE_BY_DEFAULT, bundle.isSchedulable() );
+    assertEquals( "/", bundle.getPath() );
+    assertTrue( bundle.overwriteInRepository() );
+    assertEquals( "SystemBackup.zip", bundle.getName() );
+    assertFalse( bundle.isApplyAclSettings() );
+    // By default the restore sets the owner recorded in the backup
+    assertFalse( bundle.isRetainOwnership() );
+    assertTrue( bundle.isOverwriteAclSettings() );
+    assertTrue( bundle.isPreserveDsw() );
+
+    ImportSession session = ImportSession.getSession();
+
+    assertFalse( session.isApplyAclSettings() );
+    assertFalse( session.isRetainOwnership() );
+    assertTrue( session.isOverwriteAclSettings() );
+
+  }
+
+  @Test
+  public void testSystemRestoreRetainOwnership() throws Exception {
+    RepositoryFileImportBundle bundle = runSystemRestore( () -> fileService.systemRestore( mock( InputStream.class ),
+      "true", "false", "true", "true", systemRestoreLogFile(), Level.OFF.toString(), "SystemBackup.zip" ) );
+
+    assertTrue( bundle.isRetainOwnership() );
+    assertTrue( ImportSession.getSession().isRetainOwnership() );
+  }
+
+  private String systemRestoreLogFile() throws IOException {
+    File logFile = File.createTempFile( "xpto", ".log" );
+    logFile.deleteOnExit();
+    return logFile.getAbsolutePath();
+  }
+
+  private interface SystemRestoreCall {
+    void run() throws Exception;
+  }
+
+  /**
+   * Runs a system restore as an administrator and returns the bundle handed to the importer.
+   */
+  private RepositoryFileImportBundle runSystemRestore( SystemRestoreCall restore ) throws Exception {
     IAuthorizationPolicy authorizationPolicy = mock( IAuthorizationPolicy.class );
     IRepositoryImportLogger iRepositoryImportLogger = mock( IRepositoryImportLogger.class );
     doReturn( authorizationPolicy ).when( fileService ).getPolicy();
@@ -574,11 +622,7 @@ public class FileServiceIT {
 
     doReturn( iRepositoryImportLogger ).when( platformImporter ).getRepositoryImportLogger();
 
-    File logFile = File.createTempFile( "xpto", ".log" );
-    logFile.deleteOnExit();
-
-    fileService.systemRestore( inputStreamMock, "true", "false", "true",
-      logFile.getAbsolutePath(), Level.OFF.toString(), "SystemBackup.zip" );
+    restore.run();
 
     verify( fileService ).doCanAdminister();
     verify( iRepositoryImportLogger ).startJob( any(), nullable( String.class ), any(), any() );
@@ -586,27 +630,7 @@ public class FileServiceIT {
 
     ArgumentCaptor<RepositoryFileImportBundle> argumentCaptor = ArgumentCaptor.forClass( RepositoryFileImportBundle.class );
     verify( platformImporter ).importFile( argumentCaptor.capture() );
-
-    RepositoryFileImportBundle bundle = argumentCaptor.getValue();
-
-    assertSame( bundle.getInputStream(), inputStreamMock );
-    assertEquals( "UTF-8", bundle.getCharSet() );
-    assertEquals( RepositoryFile.HIDDEN_BY_DEFAULT, bundle.isHidden() );
-    assertEquals( RepositoryFile.SCHEDULABLE_BY_DEFAULT, bundle.isSchedulable() );
-    assertEquals( "/", bundle.getPath() );
-    assertTrue( bundle.overwriteInRepository() );
-    assertEquals( "SystemBackup.zip", bundle.getName() );
-    assertFalse( bundle.isApplyAclSettings() );
-    assertTrue( bundle.isRetainOwnership() );
-    assertTrue( bundle.isOverwriteAclSettings() );
-    assertTrue( bundle.isPreserveDsw() );
-
-    ImportSession session = ImportSession.getSession();
-
-    assertFalse( session.isApplyAclSettings() );
-    assertTrue( session.isRetainOwnership() );
-    assertTrue( session.isOverwriteAclSettings() );
-
+    return argumentCaptor.getValue();
   }
 
   @Test

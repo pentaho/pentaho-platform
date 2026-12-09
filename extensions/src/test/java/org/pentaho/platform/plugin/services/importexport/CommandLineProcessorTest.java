@@ -20,7 +20,10 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import jakarta.ws.rs.ProcessingException;
@@ -396,6 +399,68 @@ public class CommandLineProcessorTest extends Assert {
   }
 
   @Test
+  public void restoreSendsRetainOwnershipFalseByDefault() throws Exception {
+    assertEquals( "false", runRestoreCapturingRetainOwnership() );
+  }
+
+  @Test
+  public void restoreSendsRetainOwnershipFalseWhenRequested() throws Exception {
+    assertEquals( "false", runRestoreCapturingRetainOwnership( "--retainOwnership=false" ) );
+  }
+
+  @Test
+  public void restoreSendsRetainOwnershipTrueWhenRequested() throws Exception {
+    assertEquals( "true", runRestoreCapturingRetainOwnership( "--retainOwnership=true" ) );
+  }
+
+  /**
+   * Runs {@code --restore} against a mocked server and returns the {@code retainOwnership} field of the upload.
+   */
+  private String runRestoreCapturingRetainOwnership( String... extraArgs ) throws Exception {
+    try ( MockedStatic<ClientBuilder> clientMock = mockStatic( ClientBuilder.class ) ) {
+      Client mockClient = mock( Client.class );
+      WebTarget mockWebTarget = mock( WebTarget.class );
+      Invocation.Builder mockRequest = mock( Invocation.Builder.class );
+      Response authorizedResponse = mock( Response.class );
+      Response restoreResponse = mock( Response.class );
+      AtomicReference<String> retainOwnership = new AtomicReference<>();
+      when( mockClient.target( nullable( String.class ) ) ).thenReturn( mockWebTarget );
+      when( mockWebTarget.request() ).thenReturn( mockRequest );
+      when( mockWebTarget.request( nullable( String.class ) ) ).thenReturn( mockRequest );
+      when( authorizedResponse.readEntity( String.class ) ).thenReturn( "true" );
+      when( mockRequest.get() ).thenReturn( authorizedResponse );
+      when( mockRequest.post( any( Entity.class ) ) ).thenAnswer( invocation -> {
+        Entity entity = invocation.getArgument( 0 );
+        FormDataMultiPart multipart = (FormDataMultiPart) entity.getEntity();
+        retainOwnership.set( (String) multipart.getField( "retainOwnership" ).getEntity() );
+        return restoreResponse;
+      } );
+      when( restoreResponse.getStatus() ).thenReturn( Response.Status.OK.getStatusCode() );
+      when( restoreResponse.hasEntity() ).thenReturn( false );
+      clientMock.when( () -> ClientBuilder.newClient( any() ) ).thenReturn( mockClient );
+
+      File backup = File.createTempFile( "CommandLineProcessorTest", ".zip" );
+      File logFile = File.createTempFile( "CommandLineProcessorTest", ".log" );
+      try {
+        List<String> args = new ArrayList<>( Arrays.asList(
+          "--restore",
+          "--url=http://test/pentaho",
+          "--username=admin",
+          "--password=password",
+          "--file-path=" + backup.getAbsolutePath(),
+          "--overwrite=true",
+          "--logfile=" + logFile.getAbsolutePath() ) );
+        args.addAll( Arrays.asList( extraArgs ) );
+        CommandLineProcessor.main( args.toArray( new String[ 0 ] ) );
+        return retainOwnership.get();
+      } finally {
+        backup.delete();
+        logFile.delete();
+      }
+    }
+  }
+
+  @Test
   public void get004GetOptionValueTest() throws ParseException {
     depensOnConstructor();
 
@@ -480,6 +545,36 @@ public class CommandLineProcessorTest extends Assert {
           assertFalse( context, message.startsWith( "!" ) );
           assertTrue( context, message.contains( argument ) );
           assertFalse( context, message.contains( "{0}" ) );
+        }
+      }
+    } finally {
+      LocaleHelper.setThreadLocaleBase( null );
+    }
+  }
+
+  /**
+   * The {@code --retainOwnership} help text must describe both values in every shipped locale, the translated locales
+   * must not fall back to English, and since the help text is printed without {@link java.text.MessageFormat} it must
+   * not contain escaped (doubled) apostrophes.
+   */
+  @Test
+  public void retainOwnershipDescriptionDocumentsBothValuesInEveryLocale() {
+    String key = "CommandLineProcessor.INFO_OPTION_RETAIN_OWNERSHIP_DESCRIPTION";
+    String[] locales = { "en", "cn", "de", "es", "fr", "it", "ja", "nl", "pt", "zh_CN" };
+    List<String> translated = Arrays.asList( "cn", "de", "fr", "ja", "zh_CN" );
+    try {
+      LocaleHelper.setThreadLocaleBase( LocaleHelper.parseLocale( "en" ) );
+      String english = Messages.getInstance().getString( key );
+      for ( String locale : locales ) {
+        LocaleHelper.setThreadLocaleBase( LocaleHelper.parseLocale( locale ) );
+        String message = Messages.getInstance().getString( key );
+        String context = locale + ": " + message;
+        assertFalse( context, message.startsWith( "!" ) );
+        assertTrue( context, message.contains( "(true)" ) );
+        assertTrue( context, message.contains( "(false" ) );
+        assertFalse( context, message.contains( "''" ) );
+        if ( translated.contains( locale ) ) {
+          assertNotEquals( context, english, message );
         }
       }
     } finally {

@@ -22,6 +22,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.pentaho.platform.api.util.LogUtil;
 import org.pentaho.platform.api.engine.IPentahoObjectFactory;
@@ -33,6 +34,7 @@ import org.pentaho.platform.api.engine.ObjectFactoryException;
 import org.pentaho.platform.api.engine.IAuthorizationPolicy;
 import org.pentaho.platform.api.engine.PentahoAccessControlException;
 import org.pentaho.platform.api.importexport.ExportException;
+import org.pentaho.platform.api.repository2.unified.IPlatformImportBundle;
 import org.pentaho.platform.api.repository2.unified.RepositoryFile;
 import org.pentaho.platform.api.repository2.unified.webservices.RepositoryFileDto;
 import org.pentaho.platform.api.util.IPentahoPlatformExporter;
@@ -1574,6 +1576,75 @@ public class FileServiceTest {
 
     assertTrue( logFile.delete() );
   }
+
+  // region systemRestore - object ownership recorded in the backup
+
+  @Test
+  public void testSystemRestoreSetsOwnerFromBackupByDefault() throws Exception {
+    IPlatformImportBundle bundle = runSystemRestoreCapturingOwnership( null, false );
+
+    assertFalse( "Restore must set the owner recorded in the backup manifest", bundle.isRetainOwnership() );
+  }
+
+  @Test
+  public void testSystemRestoreLegacySignatureSetsOwnerFromBackup() throws Exception {
+    IPlatformImportBundle bundle = runSystemRestoreCapturingOwnership( null, true );
+
+    assertFalse( "Restore must set the owner recorded in the backup manifest", bundle.isRetainOwnership() );
+  }
+
+  @Test
+  public void testSystemRestoreSetsOwnerFromBackupWhenRetainOwnershipIsFalse() throws Exception {
+    IPlatformImportBundle bundle = runSystemRestoreCapturingOwnership( "false", false );
+
+    assertFalse( bundle.isRetainOwnership() );
+  }
+
+  @Test
+  public void testSystemRestoreKeepsRepositoryOwnerWhenRetainOwnershipIsTrue() throws Exception {
+    IPlatformImportBundle bundle = runSystemRestoreCapturingOwnership( "true", false );
+
+    assertTrue( "Opting in must keep the owner already in the repository", bundle.isRetainOwnership() );
+  }
+
+  /**
+   * Runs a restore against a mocked importer and returns the bundle handed to it, after asserting that the import
+   * session received the same ownership setting as the bundle.
+   */
+  private IPlatformImportBundle runSystemRestoreCapturingOwnership( String retainOwnership, boolean legacySignature )
+    throws Exception {
+    doReturn( true ).when( fileService ).doCanAdminister();
+    doNothing().when( fileService ).clearBowlCache();
+
+    IPlatformImporter importer = mock( IPlatformImporter.class );
+    when( importer.getRepositoryImportLogger() ).thenReturn( mock( IRepositoryImportLogger.class ) );
+    ImportSession importSession = mock( ImportSession.class );
+
+    File logFile = File.createTempFile( "systemRestore", ".log" );
+    logFile.deleteOnExit();
+
+    try ( MockedStatic<PentahoSystem> pentahoSystem = mockStatic( PentahoSystem.class );
+          MockedStatic<ImportSession> importSessionStatic = mockStatic( ImportSession.class ) ) {
+      importSessionStatic.when( ImportSession::getSession ).thenReturn( importSession );
+      pentahoSystem.when( () -> PentahoSystem.get( IPlatformImporter.class ) ).thenReturn( importer );
+
+      if ( legacySignature ) {
+        fileService.systemRestore( mock( InputStream.class ), "true", "true", "false", logFile.getAbsolutePath(),
+          "DEBUG", "backup.zip" );
+      } else {
+        fileService.systemRestore( mock( InputStream.class ), "true", "true", "false", retainOwnership,
+          logFile.getAbsolutePath(), "DEBUG", "backup.zip" );
+      }
+    }
+
+    ArgumentCaptor<IPlatformImportBundle> bundleCaptor = ArgumentCaptor.forClass( IPlatformImportBundle.class );
+    verify( importer ).importFile( bundleCaptor.capture() );
+    IPlatformImportBundle bundle = bundleCaptor.getValue();
+    verify( importSession ).setAclProperties( true, bundle.isRetainOwnership(), false );
+    return bundle;
+  }
+
+  // endregion
 
   private static String encode( String pathControlCharacter ) throws UnsupportedEncodingException {
     return URLEncoder.encode( pathControlCharacter, UTF_8 );

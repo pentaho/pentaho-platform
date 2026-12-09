@@ -2067,4 +2067,16 @@ public class FileResourceTest {
   }
 
   // endregion
+
+  @Test
+  public void testSystemRestorePassesRetainOwnershipToService() throws Exception {
+    InputStream backup = mock( InputStream.class );
+
+    Response response = fileResource.systemRestore( backup, "true", "true", "false", "false", "/tmp/restore.log",
+      "DEBUG", "backup.zip" );
+
+    assertEquals( Response.Status.OK.getStatusCode(), response.getStatus() );
+    verify( fileResource.fileService ).systemRestore( backup, "true", "true", "false", "false", "/tmp/restore.log",
+      "DEBUG", "backup.zip" );
+  }
 }
