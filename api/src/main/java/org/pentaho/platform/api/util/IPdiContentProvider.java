@@ -65,7 +65,9 @@ public interface IPdiContentProvider {
    * @param projectDir PDI Project directory, or <code>null</code> for a file outside a Project
    * @return list of variables' name
    */
-  Map<String, String> getVariables( String kettleFilePath, String projectDir );
+  default Map<String, String> getVariables( String kettleFilePath, String projectDir ) {
+    return getVariables( kettleFilePath );
+  }
 
   /**
    * lists user input parameters for a given FileObject
@@ -99,6 +101,6 @@ public interface IPdiContentProvider {
    * @return list of variables' name
    */
   default Map<String, String> getVariables( Object fileObject, String projectDir ) {
-    return new HashMap<>();
+    return getVariables( fileObject );
   }
 }
