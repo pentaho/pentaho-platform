@@ -76,6 +76,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -1635,6 +1636,7 @@ public class FileServiceTest {
         fileService.systemRestore( mock( InputStream.class ), "true", "true", "false", retainOwnership,
           logFile.getAbsolutePath(), "DEBUG", "backup.zip" );
       }
+      importSessionStatic.verify( ImportSession::clearSession );
     }
 
     ArgumentCaptor<IPlatformImportBundle> bundleCaptor = ArgumentCaptor.forClass( IPlatformImportBundle.class );
@@ -1642,6 +1644,38 @@ public class FileServiceTest {
     IPlatformImportBundle bundle = bundleCaptor.getValue();
     verify( importSession ).setAclProperties( true, bundle.isRetainOwnership(), false );
     return bundle;
+  }
+
+  @Test
+  public void testSystemRestoreClearsThreadImportSessionWhenRestoreFails() throws Exception {
+    doReturn( true ).when( fileService ).doCanAdminister();
+    doNothing().when( fileService ).clearBowlCache();
+
+    IPlatformImporter importer = mock( IPlatformImporter.class );
+    when( importer.getRepositoryImportLogger() ).thenReturn( mock( IRepositoryImportLogger.class ) );
+    PlatformImportException failure = new PlatformImportException( "restore failed" );
+    doThrow( failure ).when( importer ).importFile( any() );
+    SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
+    fileService.setSessionExpirationDetector( detector );
+
+    File logFile = File.createTempFile( "systemRestore", ".log" );
+    logFile.deleteOnExit();
+    ImportSession.clearSession();
+    ImportSession restoreSession = ImportSession.getSession();
+
+    try ( MockedStatic<PentahoSystem> pentahoSystem = mockStatic( PentahoSystem.class );
+          MockedStatic<PentahoSessionHolder> sessionHolder = mockStatic( PentahoSessionHolder.class ) ) {
+      pentahoSystem.when( () -> PentahoSystem.get( IPlatformImporter.class ) ).thenReturn( importer );
+      sessionHolder.when( PentahoSessionHolder::getSession ).thenReturn( mock( IPentahoSession.class ) );
+
+      PlatformImportException thrown = assertThrows( PlatformImportException.class,
+        () -> fileService.systemRestore( mock( InputStream.class ), "true", "true", "false", null,
+          logFile.getAbsolutePath(), "DEBUG", "backup.zip" ) );
+      assertSame( failure, thrown );
+    }
+
+    assertNotSame( "The restore must drop its thread-bound import session", restoreSession, ImportSession.getSession() );
+    ImportSession.clearSession();
   }
 
   // endregion
