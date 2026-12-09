@@ -46,24 +46,26 @@ public interface IPdiContentProvider {
   Map<String, String> getUserParameters( String kettleFilePath );
 
   /**
-   * lists variables for a given a ktr/kjb filePath
+   * lists variables for a given a ktr/kjb filePath outside a Project context
    *
    * @param kettleFilePath
    *          ktr/kjb filePath
    * @return list of variables' name
+   * @deprecated Use {@link #getVariables(String, String)}. This method stays for backward compatibility.
    */
-  Map<String, String> getVariables( String kettleFilePath );
+  @Deprecated
+  default Map<String, String> getVariables( String kettleFilePath ) {
+    return getVariables( kettleFilePath, null );
+  }
 
   /**
-   * lists variables for a ktr/kjb file in a Project context
+   * lists variables for a given ktr/kjb filePath
    *
    * @param kettleFilePath ktr/kjb filePath
-   * @param projectDir canonical Project directory
+   * @param projectDir PDI Project directory, or <code>null</code> for a file outside a Project
    * @return list of variables' name
    */
-  default Map<String, String> getVariables( String kettleFilePath, String projectDir ) {
-    return getVariables( kettleFilePath );
-  }
+  Map<String, String> getVariables( String kettleFilePath, String projectDir );
 
   /**
    * lists user input parameters for a given FileObject
@@ -77,24 +79,26 @@ public interface IPdiContentProvider {
   }
 
   /**
-   * lists variables for a given ktr/kjb FileObject
+   * lists variables for a given ktr/kjb FileObject outside a Project context
    *
    * @param fileObject
    *                   ktr/kjb FileObject
    * @return list of variables' name
+   * @deprecated Use {@link #getVariables(Object, String)}. This method stays for backward compatibility.
    */
+  @Deprecated
   default Map<String, String> getVariables( Object fileObject ) {
-    return new HashMap<>();
+    return getVariables( fileObject, null );
   }
 
   /**
-   * lists variables for a ktr/kjb FileObject in a Project context
+   * lists variables for a given ktr/kjb FileObject
    *
    * @param fileObject ktr/kjb FileObject
-   * @param projectDir canonical Project directory
+   * @param projectDir PDI Project directory, or <code>null</code> for a file outside a Project
    * @return list of variables' name
    */
   default Map<String, String> getVariables( Object fileObject, String projectDir ) {
-    return getVariables( fileObject );
+    return new HashMap<>();
   }
 }

@@ -17,13 +17,17 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+@SuppressWarnings( "deprecation" )
 class IPdiContentProviderProjectTest {
 
-  private static final Map<String, String> PATH_VARIABLES = Map.of( "pathVariable", "pathDefault" );
-  private static final Map<String, String> FILE_VARIABLES = Map.of( "fileVariable", "fileDefault" );
+  private static final Map<String, String> VARIABLES = Map.of( "VariableTest", "default" );
 
-  private final IPdiContentProvider projectUnawareProvider = new IPdiContentProvider() {
+  private Object requestedFile;
+  private String requestedProjectDir = "not called";
+
+  private final IPdiContentProvider provider = new IPdiContentProvider() {
     @Override
     public boolean hasUserParameters( String kettleFilePath ) {
       return false;
@@ -35,23 +39,35 @@ class IPdiContentProviderProjectTest {
     }
 
     @Override
-    public Map<String, String> getVariables( String kettleFilePath ) {
-      return PATH_VARIABLES;
+    public Map<String, String> getVariables( String kettleFilePath, String projectDir ) {
+      requestedFile = kettleFilePath;
+      requestedProjectDir = projectDir;
+      return VARIABLES;
     }
 
     @Override
-    public Map<String, String> getVariables( Object fileObject ) {
-      return FILE_VARIABLES;
+    public Map<String, String> getVariables( Object fileObject, String projectDir ) {
+      requestedFile = fileObject;
+      requestedProjectDir = projectDir;
+      return VARIABLES;
     }
   };
 
   @Test
-  void projectPathLookupFallsBackToProjectUnawareLookup() {
-    assertEquals( PATH_VARIABLES, projectUnawareProvider.getVariables( "/home/admin/file.ktr", "/projects/demo" ) );
+  void legacyPathLookupUsesProjectLookupWithoutProject() {
+    assertEquals( VARIABLES, provider.getVariables( "/home/admin/file.ktr" ) );
+
+    assertEquals( "/home/admin/file.ktr", requestedFile );
+    assertNull( requestedProjectDir );
   }
 
   @Test
-  void projectFileLookupFallsBackToProjectUnawareLookup() {
-    assertEquals( FILE_VARIABLES, projectUnawareProvider.getVariables( new Object(), "/projects/demo" ) );
+  void legacyFileLookupUsesProjectLookupWithoutProject() {
+    Object file = new Object();
+
+    assertEquals( VARIABLES, provider.getVariables( file ) );
+
+    assertEquals( file, requestedFile );
+    assertNull( requestedProjectDir );
   }
 }
