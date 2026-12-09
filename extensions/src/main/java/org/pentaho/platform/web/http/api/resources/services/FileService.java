@@ -250,14 +250,45 @@ public class FileService {
    * @throws IllegalArgumentException if the log path or log level is invalid
    * @throws PlatformImportException if the restore cannot complete, including when its HTTP session expires
    * @throws SecurityException if the current user cannot administer the platform
+   * @see #systemRestore(InputStream, String, String, String, String, String, String, String)
    */
   public void systemRestore( final InputStream fileUpload, String overwriteFile,
                              String applyAclSettings, String overwriteAclSettings, String logFile, String logLevel, String backupBundlePath ) throws IllegalArgumentException, PlatformImportException, SecurityException {
+    systemRestore( fileUpload, overwriteFile, applyAclSettings, overwriteAclSettings, null, logFile, logLevel,
+      backupBundlePath );
+  }
+
+  /**
+   * Restores repository content and platform configuration from a system backup bundle.
+   * <p>
+   * Behaves as {@link #systemRestore(InputStream, String, String, String, String, String, String)}, additionally
+   * controlling the ownership of the restored repository files and folders.
+   *
+   * @param fileUpload the system backup bundle stream
+   * @param overwriteFile whether existing repository files should be overwritten; defaults to {@code true}
+   * @param applyAclSettings whether access-control settings from the bundle should be applied; defaults to {@code true}
+   * @param overwriteAclSettings whether existing access-control settings should be overwritten; defaults to
+   *                             {@code false}
+   * @param retainOwnership whether to keep the owner currently in the repository ({@code true}), or set the owner
+   *                        recorded in the backup manifest ({@code false}); defaults to {@code false}, so restored
+   *                        objects keep the owner they had when the backup was taken
+   * @param logFile the destination restore-log path
+   * @param logLevel the repository import log level
+   * @param backupBundlePath the original backup bundle path or name
+   * @throws IllegalArgumentException if the log path or log level is invalid
+   * @throws PlatformImportException if the restore cannot complete, including when its HTTP session expires
+   * @throws SecurityException if the current user cannot administer the platform
+   */
+  public void systemRestore( final InputStream fileUpload, String overwriteFile, String applyAclSettings,
+                             String overwriteAclSettings, String retainOwnership, String logFile, String logLevel,
+                             String backupBundlePath )
+    throws IllegalArgumentException, PlatformImportException, SecurityException {
     if ( doCanAdminister() ) {
       clearBowlCache();
       boolean overwriteFileFlag = !"false".equals( overwriteFile );
       boolean applyAclSettingsFlag = !"false".equals( applyAclSettings );
       boolean overwriteAclSettingsFlag = "true".equals( overwriteAclSettings );
+      boolean retainOwnershipFlag = "true".equals( retainOwnership );
       IRepositoryImportLogger importLogger;
       Level level = Level.valueOf( logLevel );
 
@@ -272,12 +303,13 @@ public class FileService {
       bundleBuilder.name( backupBundlePath );
       bundleBuilder.applyAclSettings( applyAclSettingsFlag );
       bundleBuilder.overwriteAclSettings( overwriteAclSettingsFlag );
-      bundleBuilder.retainOwnership( true );
+      bundleBuilder.retainOwnership( retainOwnershipFlag );
       bundleBuilder.preserveDsw( true );
 
       try ( FileOutputStream logOutputStream = createLogFileOutputStream( logFile, "restore" );
         ByteArrayOutputStream importLoggerStream = new ByteArrayOutputStream() ) {
-        ImportSession.getSession().setAclProperties( applyAclSettingsFlag, true, overwriteAclSettingsFlag );
+        ImportSession.getSession().setAclProperties( applyAclSettingsFlag, retainOwnershipFlag,
+          overwriteAclSettingsFlag );
 
         IPlatformImporter importer = PentahoSystem.get( IPlatformImporter.class );
         importLogger = importer.getRepositoryImportLogger();

@@ -221,6 +221,8 @@ public class FileResource extends AbstractJaxRSResource {
    * @param overwriteFile Whether existing repository files should be overwritten.
    * @param applyAclSettings Whether access-control settings from the backup should be applied.
    * @param overwriteAclSettings Whether existing access-control settings should be overwritten.
+   * @param retainOwnership Whether to keep the owner currently in the repository ("true"), or set the owner recorded in
+   *                        the backup ("false"). Defaults to "false", so restored objects keep their original owner.
    * @param logFile The server-side restore-log destination.
    * @param logLevel The repository import log level.
    * @param backupBundlePath The original path or name of the uploaded backup bundle.
@@ -236,9 +238,11 @@ public class FileResource extends AbstractJaxRSResource {
       @ResponseCode( code = 500, condition = "Failure to complete the import." )} )
   public Response systemRestore( @FormDataParam( "fileUpload" ) InputStream fileUpload, @FormDataParam( "overwriteFile" ) String overwriteFile,
                                  @FormDataParam( "applyAclSettings" ) String applyAclSettings, @FormDataParam( "overwriteAclSettings" ) String overwriteAclSettings,
+                                 @FormDataParam( "retainOwnership" ) String retainOwnership,
                                  @FormDataParam( "logFile" ) String logFile, @FormDataParam( "logLevel" ) String logLevel, @FormDataParam( "backupBundlePath" ) String backupBundlePath ) {
     try {
-      fileService.systemRestore( fileUpload, overwriteFile, applyAclSettings, overwriteAclSettings, logFile, logLevel, backupBundlePath );
+      fileService.systemRestore( fileUpload, overwriteFile, applyAclSettings, overwriteAclSettings, retainOwnership,
+        logFile, logLevel, backupBundlePath );
       return Response.ok().build();
     } catch ( IllegalArgumentException iae ) {
       throw new WebApplicationException( iae, Response.Status.BAD_REQUEST );
