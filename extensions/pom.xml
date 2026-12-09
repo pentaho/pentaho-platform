@@ -1527,7 +1527,7 @@
       </exclusions>
     </dependency>
     <dependency>
-      <groupId>javadbf</groupId>
+      <groupId>com.github.albfernandez</groupId>
       <artifactId>javadbf</artifactId>
       <version>${javadbf.version}</version>
       <scope>compile</scope>
