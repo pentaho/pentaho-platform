@@ -319,6 +319,10 @@ public class FileService {
         performRestoreAndWriteLog( importer, bundleBuilder, importLogger, importLoggerStream, logOutputStream );
       } catch ( IOException e ) {
         throw new PlatformImportException( e.getLocalizedMessage(), e );
+      } finally {
+        // ImportSession is thread-bound; drop the restore's ACL flags and manifest so they cannot leak into later
+        // imports or publishes served by this thread (the upload/import endpoint and ArchiveLoader do the same).
+        ImportSession.clearSession();
       }
     } else {
       throw new SecurityException();

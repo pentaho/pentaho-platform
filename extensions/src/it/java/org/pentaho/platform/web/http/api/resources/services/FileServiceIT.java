@@ -84,10 +84,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -99,6 +101,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
@@ -565,8 +568,9 @@ public class FileServiceIT {
   @Test
   public void testSystemRestore() throws Exception {
     InputStream inputStreamMock = mock( InputStream.class );
-    RepositoryFileImportBundle bundle = runSystemRestore( () -> fileService.systemRestore( inputStreamMock, "true",
+    SystemRestoreResult result = runSystemRestore( () -> fileService.systemRestore( inputStreamMock, "true",
       "false", "true", systemRestoreLogFile(), Level.OFF.toString(), "SystemBackup.zip" ) );
+    RepositoryFileImportBundle bundle = result.bundle;
 
     assertSame( bundle.getInputStream(), inputStreamMock );
     assertEquals( "UTF-8", bundle.getCharSet() );
@@ -581,7 +585,7 @@ public class FileServiceIT {
     assertTrue( bundle.isOverwriteAclSettings() );
     assertTrue( bundle.isPreserveDsw() );
 
-    ImportSession session = ImportSession.getSession();
+    ImportSession session = result.sessionDuringImport;
 
     assertFalse( session.isApplyAclSettings() );
     assertFalse( session.isRetainOwnership() );
@@ -591,11 +595,11 @@ public class FileServiceIT {
 
   @Test
   public void testSystemRestoreRetainOwnership() throws Exception {
-    RepositoryFileImportBundle bundle = runSystemRestore( () -> fileService.systemRestore( mock( InputStream.class ),
+    SystemRestoreResult result = runSystemRestore( () -> fileService.systemRestore( mock( InputStream.class ),
       "true", "false", "true", "true", systemRestoreLogFile(), Level.OFF.toString(), "SystemBackup.zip" ) );
 
-    assertTrue( bundle.isRetainOwnership() );
-    assertTrue( ImportSession.getSession().isRetainOwnership() );
+    assertTrue( result.bundle.isRetainOwnership() );
+    assertTrue( result.sessionDuringImport.isRetainOwnership() );
   }
 
   private String systemRestoreLogFile() throws IOException {
@@ -608,10 +612,22 @@ public class FileServiceIT {
     void run() throws Exception;
   }
 
+  private static final class SystemRestoreResult {
+    private final RepositoryFileImportBundle bundle;
+    private final ImportSession sessionDuringImport;
+
+    private SystemRestoreResult( RepositoryFileImportBundle bundle, ImportSession sessionDuringImport ) {
+      this.bundle = bundle;
+      this.sessionDuringImport = sessionDuringImport;
+    }
+  }
+
   /**
-   * Runs a system restore as an administrator and returns the bundle handed to the importer.
+   * Runs a system restore as an administrator and returns the bundle handed to the importer together with the
+   * thread-bound {@link ImportSession} the importer saw. The session is captured during the import because the restore
+   * clears it when it ends.
    */
-  private RepositoryFileImportBundle runSystemRestore( SystemRestoreCall restore ) throws Exception {
+  private SystemRestoreResult runSystemRestore( SystemRestoreCall restore ) throws Exception {
     IAuthorizationPolicy authorizationPolicy = mock( IAuthorizationPolicy.class );
     IRepositoryImportLogger iRepositoryImportLogger = mock( IRepositoryImportLogger.class );
     doReturn( authorizationPolicy ).when( fileService ).getPolicy();
@@ -621,6 +637,11 @@ public class FileServiceIT {
     doReturn( true ).when( authorizationPolicy ).isAllowed( AdministerSecurityAction.NAME );
 
     doReturn( iRepositoryImportLogger ).when( platformImporter ).getRepositoryImportLogger();
+    AtomicReference<ImportSession> sessionDuringImport = new AtomicReference<>();
+    doAnswer( invocation -> {
+      sessionDuringImport.set( ImportSession.getSession() );
+      return null;
+    } ).when( platformImporter ).importFile( any() );
 
     restore.run();
 
@@ -630,7 +651,13 @@ public class FileServiceIT {
 
     ArgumentCaptor<RepositoryFileImportBundle> argumentCaptor = ArgumentCaptor.forClass( RepositoryFileImportBundle.class );
     verify( platformImporter ).importFile( argumentCaptor.capture() );
-    return argumentCaptor.getValue();
+
+    assertNotNull( sessionDuringImport.get() );
+    assertNotSame( "The restore must clear its thread-bound import session", sessionDuringImport.get(),
+      ImportSession.getSession() );
+    ImportSession.clearSession();
+
+    return new SystemRestoreResult( argumentCaptor.getValue(), sessionDuringImport.get() );
   }
 
   @Test
