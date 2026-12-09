@@ -16,6 +16,7 @@ package org.pentaho.platform.repository2.unified.lifecycle;
 
 import org.apache.jackrabbit.api.JackrabbitWorkspace;
 import org.apache.jackrabbit.api.security.authorization.PrivilegeManager;
+import org.apache.jackrabbit.core.security.authorization.acl.PentahoEntryCollector;
 import org.pentaho.platform.api.engine.IPentahoObjectFactory;
 import org.pentaho.platform.api.engine.IPentahoSession;
 import org.pentaho.platform.api.engine.ObjectFactoryException;
@@ -163,6 +164,8 @@ public class DefaultBackingRepositoryLifecycleManager extends AbstractBackingRep
         tenantMgr.createTenant( null, ServerRepositoryPaths.getPentahoRootFolderName(), tenantAdminRoleName,
             tenantAuthenticatedRoleName, tenantAnonymousRoleName );
     if ( systemTenant != null ) {
+      addMetadataToRepository( PentahoEntryCollector.STRICT_DELETE_INHERITANCE_METADATA );
+      PentahoEntryCollector.invalidateStrictDeleteInheritanceCache();
       try {
         userRoleDao.createUser( systemTenant, systemTenantAdminUserName, passwordService
             .decrypt( systemTenantAdminPassword ), "System Tenant User", new String[] { tenantAdminRoleName,

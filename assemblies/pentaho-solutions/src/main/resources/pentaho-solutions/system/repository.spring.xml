@@ -583,6 +583,13 @@
     </property>
   </bean>
 
+  <bean id="aclDeleteInheritanceMigrationLifecycleManager"
+        class="org.pentaho.platform.repository2.unified.lifecycle.AclDeleteInheritanceMigrationLifecycleManager">
+    <constructor-arg ref="jcrTransactionTemplate"/>
+    <constructor-arg ref="adminJcrTemplate"/>
+    <constructor-arg ref="pathConversionHelper"/>
+  </bean>
+
   <bean id="backingRepositoryLifecycleManager"
         class="org.pentaho.platform.repository2.unified.lifecycle.DelegatingBackingRepositoryLifecycleManager">
     <constructor-arg>
@@ -592,6 +599,7 @@
         <ref bean="metadataRepositoryLifecycleManager"/>
         <ref bean="mondrianBackingRepositoryLifecycleManager"/>
         <ref bean="executePermissionRepositoryLifecycleManager"/>
+        <ref bean="aclDeleteInheritanceMigrationLifecycleManager"/>
       </list>
     </constructor-arg>
   </bean>

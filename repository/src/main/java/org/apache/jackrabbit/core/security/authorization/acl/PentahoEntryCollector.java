@@ -24,6 +24,8 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 
+import javax.jcr.Node;
+import javax.jcr.Property;
 import javax.jcr.RepositoryException;
 import javax.jcr.security.AccessControlEntry;
 import javax.jcr.security.Privilege;
@@ -45,9 +47,11 @@ import org.pentaho.platform.api.mt.ITenant;
 import org.pentaho.platform.engine.core.system.PentahoSessionHolder;
 import org.pentaho.platform.engine.core.system.PentahoSystem;
 import org.pentaho.platform.engine.security.SecurityHelper;
+import org.pentaho.platform.repository2.unified.ServerRepositoryPaths;
 import org.pentaho.platform.repository2.unified.jcr.IAclMetadataStrategy.AclMetadata;
 import org.pentaho.platform.repository2.unified.jcr.JcrRepositoryFileAclUtils;
 import org.pentaho.platform.repository2.unified.jcr.JcrTenantUtils;
+import org.pentaho.platform.repository2.unified.jcr.PentahoJcrConstants;
 import org.pentaho.platform.repository2.unified.jcr.jackrabbit.security.SpringSecurityRolePrincipal;
 import org.pentaho.platform.security.policy.rolebased.IRoleAuthorizationPolicyRoleBindingDao;
 import org.slf4j.Logger;
@@ -79,6 +83,65 @@ public class PentahoEntryCollector extends EntryCollector {
    * logger instance
    */
   private static final Logger log = LoggerFactory.getLogger( PentahoEntryCollector.class );
+
+  public static final String STRICT_DELETE_INHERITANCE_METADATA = "strictDeleteInheritance"; //$NON-NLS-1$
+
+  private static volatile int strictDeleteInheritanceCacheEpoch = 0;
+
+  private volatile Boolean cachedStrictDeleteInheritance;
+  private volatile int observedCacheEpoch = -1;
+
+  /**
+   * Invalidates cached strict-delete-inheritance state across {@link PentahoEntryCollector} instances after
+   * repository metadata is updated (e.g., on fresh repository creation or completion of one-time migration).
+   */
+  public static void invalidateStrictDeleteInheritanceCache() {
+    strictDeleteInheritanceCacheEpoch++;
+  }
+
+  protected boolean useStrictDeleteInheritance() {
+    int epoch = strictDeleteInheritanceCacheEpoch;
+    Boolean cached = cachedStrictDeleteInheritance;
+    if ( cached != null && observedCacheEpoch == epoch ) {
+      return cached;
+    }
+
+    Boolean resolved = readStrictDeleteInheritanceFromRepository();
+    if ( resolved == null ) {
+      // Repository root (/pentaho) does not exist yet during early bootstrap; do not cache yet.
+      return false;
+    }
+    cachedStrictDeleteInheritance = resolved;
+    observedCacheEpoch = epoch;
+    return resolved;
+  }
+
+  private Boolean readStrictDeleteInheritanceFromRepository() {
+    try {
+      String rootPath = ServerRepositoryPaths.getPentahoRootFolderPath();
+      if ( !systemSession.nodeExists( rootPath ) ) {
+        return null;
+      }
+      Node rootNode = systemSession.getNode( rootPath );
+      PentahoJcrConstants pentahoJcrConstants = new PentahoJcrConstants( systemSession );
+      String metadataNodeName = pentahoJcrConstants.getPHO_METADATA();
+      if ( !rootNode.hasNode( metadataNodeName ) ) {
+        return Boolean.FALSE;
+      }
+      Node metadataNode = rootNode.getNode( metadataNodeName );
+      String prefix = systemSession.getNamespacePrefix( PentahoJcrConstants.PHO_NS );
+      String propName = prefix + ":" + STRICT_DELETE_INHERITANCE_METADATA; //$NON-NLS-1$
+      if ( !metadataNode.hasProperty( propName ) ) {
+        return Boolean.FALSE;
+      }
+      Property prop = metadataNode.getProperty( propName );
+      return prop.getBoolean();
+    } catch ( RepositoryException e ) {
+      log.warn( "Unable to read " + STRICT_DELETE_INHERITANCE_METADATA
+          + " metadata from repository; defaulting to legacy DELETE inheritance behavior.", e );
+      return Boolean.FALSE;
+    }
+  }
 
   private List<MagicAceDefinition> magicAceDefinitions = new ArrayList<MagicAceDefinition>();
 
@@ -166,29 +229,7 @@ public class PentahoEntryCollector extends EntryCollector {
     currentNode = findNonInheritingNode( currentNode );
     acl = new ACLTemplate( currentNode.getNode( N_POLICY ), currentNode.getPath(), false /* allowUnknownPrincipals */ );
 
-    // If we're inheriting from another node, check to see if that node has removeChildNodes or addChildNodes
-    // permissions. This needs to transform to become addChild removeChild
-    if ( !currentNode.isSame( node ) ) {
-      Privilege removeNodePrivilege =
-          systemSession.getAccessControlManager().privilegeFromName( Privilege.JCR_REMOVE_NODE );
-
-      Privilege removeChildNodesPrivilege =
-          systemSession.getAccessControlManager().privilegeFromName( Privilege.JCR_REMOVE_CHILD_NODES );
-
-      for ( AccessControlEntry entry : acl.getEntries() ) {
-
-        Privilege[] expandedPrivileges = JcrRepositoryFileAclUtils.expandPrivileges( entry.getPrivileges(), false );
-        if ( ArrayUtils.contains( expandedPrivileges, removeChildNodesPrivilege )
-            && !ArrayUtils.contains( expandedPrivileges, removeNodePrivilege ) ) {
-          if ( !acl.addAccessControlEntry( entry.getPrincipal(), new Privilege[] { removeNodePrivilege } ) ) {
-            // we can never fail to add this entry because it means we may be giving more permission than the above
-            // two
-            throw new RuntimeException();
-          }
-          break;
-        }
-      }
-    }
+    maybeInjectRemoveNodePrivilege( node, firstAccessControlledNode, currentNode, acl );
 
     // find first ancestor that is not inheriting; its ACEs will be used if the ACL is not inheriting
     ACLTemplate ancestorAcl = null;
@@ -203,6 +244,44 @@ public class PentahoEntryCollector extends EntryCollector {
     // owner is an owner string--possibly null
 
     return new PentahoEntries( getAcesIncludingMagicAces( currentNode.getPath(), owner, ancestorAcl, acl ), null );
+  }
+
+  /**
+   * Injects {@code jcr:removeNode} onto ACEs that grant {@code jcr:removeChildNodes} without {@code jcr:removeNode}.
+   * <p>
+   * In strict mode, this applies only to internal non-access-controlled JCR subnodes (e.g., {@code jcr:content/...}
+   * under a {@code .ktr} file, PDI-10281), preserving standard JCR inheritance for repository files and folders, and
+   * updates all matching ACEs rather than stopping after the first.
+   * In legacy mode (default), this applies to any node inheriting from another node and preserves the historical
+   * first-match behavior.
+   */
+  void maybeInjectRemoveNodePrivilege( final NodeImpl node, final NodeImpl firstAccessControlledNode,
+      final NodeImpl nonInheritingNode, final ACLTemplate acl ) throws RepositoryException {
+    boolean strict = useStrictDeleteInheritance();
+    NodeImpl injectionAnchor = strict ? firstAccessControlledNode : nonInheritingNode;
+
+    if ( !injectionAnchor.isSame( node ) ) {
+      Privilege removeNodePrivilege =
+          systemSession.getAccessControlManager().privilegeFromName( Privilege.JCR_REMOVE_NODE );
+
+      Privilege removeChildNodesPrivilege =
+          systemSession.getAccessControlManager().privilegeFromName( Privilege.JCR_REMOVE_CHILD_NODES );
+
+      for ( AccessControlEntry entry : acl.getEntries() ) {
+        Privilege[] expandedPrivileges = JcrRepositoryFileAclUtils.expandPrivileges( entry.getPrivileges(), false );
+        if ( ArrayUtils.contains( expandedPrivileges, removeChildNodesPrivilege )
+            && !ArrayUtils.contains( expandedPrivileges, removeNodePrivilege ) ) {
+          if ( !acl.addAccessControlEntry( entry.getPrincipal(), new Privilege[] { removeNodePrivilege } ) ) {
+            // we can never fail to add this entry because it means we may be giving more permission than the above
+            // two
+            throw new RuntimeException();
+          }
+          if ( !strict ) {
+            break;
+          }
+        }
+      }
+    }
   }
 
   /**
