@@ -77,13 +77,13 @@ define([
         {id: "separator"},
         {
           id: "downloadButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_download'),
           handler: $.proxy(that.downloadHandler, that)
         },
         {id: "optional-separator"},
         {
           id: "shareButton",
-          requiresEdit: true,
           text: this.i18n.prop('contextAction_share'),
           handler: $.proxy(that.shareHandler, that)
         },
@@ -112,21 +112,19 @@ define([
 
     buttons: [],
 
-    canEdit: true,
+    selectedPath: null,
 
     /**
-     * Hides the content-changing buttons when the user lacks the edit permission. The state is kept, so
-     * the buttons stay hidden when other code shows them again, see enableButtons.
+     * Applies a new value of the edit permission to the buttons already displayed.
      *
-     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
      */
-    hideRestrictedButtons: function (canEdit) {
-      this.canEdit = canEdit;
-      if (!canEdit) {
-        $(this.buttons.filter(function (button) { return button.requiresEdit; })
-          .map(function (button) { return "#" + button.id; }).join(",")).hide();
+    canEdit: function (hasEditPermission) {
+      BrowserUtils.applyEditPermission(this.buttons, hasEditPermission);
+
+      if (this.selectedPath) {
+        this.updateEditButton(this.selectedPath, hasEditPermission);
       }
-      BrowserUtils.hideEmptySeparators();
     },
 
     favoriteItems: [],
@@ -134,8 +132,6 @@ define([
     updateFavoriteItems: true,
 
     isFavorite: false,
-
-    renameDialog: null,
 
     initEventHandlers: function () {
       var that = this; // trap this
@@ -169,13 +165,11 @@ define([
     canDownload: function (canDownload) {
       if (canDownload) {
         $('#downloadButton').show();
-        $('#optional-separator').show();
-      }
-      else {
+      } else {
         $('#downloadButton').hide();
-        $('#optional-separator').hide();
       }
-      this.hideRestrictedButtons(this.canEdit);
+
+      BrowserUtils.updateSeparators();
     },
 
     eventLogger: function (event) {
@@ -235,7 +229,6 @@ define([
           }
         }
       });
-      this.hideRestrictedButtons(this.canEdit);
     },
 
     eventLogger: function (event) {
@@ -245,11 +238,11 @@ define([
     updateCopyButtonPanel: function (canCopy) {
       if (canCopy == "true") {
         $('#copyButton').show();
-      }
-      else {
+      } else {
         $('#copyButton').hide();
       }
-      this.hideRestrictedButtons(this.canEdit);
+
+      BrowserUtils.updateSeparators();
     },
 
     // Listen for changes in favorites. Do not update list immediately.
@@ -286,7 +279,8 @@ define([
     },
 
     // Respond to changes in selected file
-    onFileSelect: function (path) {
+    onFileSelect: function (path, hasEditPermission) {
+      this.selectedPath = path;
       this.refreshFavoritesList(); // refresh if necessary
       this.toggleFavoriteContext(path);
 
@@ -295,21 +289,26 @@ define([
       if (this.browserUtils.isScheduleAllowed(extension)) {
         $('#runButton').show();
         $('#scheduleButton').show();
-      }
-      else {
+      } else {
         $('#runButton').hide();
         $('#scheduleButton').hide();
       }
 
-      // BISERVER-9435
-      if (this.browserUtils.isFileExecutable(extension) &&
-          this.browserUtils.isEditAllowed(extension)) {
+      this.updateEditButton(path, hasEditPermission);
+    },
+
+    // BISERVER-9435
+    updateEditButton: function (path, hasEditPermission) {
+      var extension = path.substring(path.lastIndexOf('.') + 1, path.length);
+      var canEdit = hasEditPermission && this.browserUtils.isEditAllowed(extension);
+
+      if (canEdit && this.browserUtils.isFileExecutable(extension)) {
         $('#editButton').show();
-      }
-      else {
+      } else {
         $('#editButton').hide();
       }
-      this.hideRestrictedButtons(this.canEdit);
+
+      BrowserUtils.updateSeparators();
     },
 
     toggleFavoriteContext: function (path) {

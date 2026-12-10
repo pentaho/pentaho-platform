@@ -130,13 +130,38 @@ define([
 
   FileBrowser.setCanEdit = function (value) {
     this.canEdit = value;
-
-    fileButtons.hideRestrictedButtons(value);
-    folderButtons.hideRestrictedButtons(value);
-    trashButtons.hideRestrictedButtons(value);
-    trashItemButtons.hideRestrictedButtons(value);
-    multiSelectButtons.hideRestrictedButtons(value);
+    
+    if (this.fileBrowserModel) {
+      this.fileBrowserModel.set("canEdit", value);
+    }
   }
+
+  /**
+   * Fetches the edit permission again, as it may have changed since the browser was initialized, and applies it.
+   */
+  FileBrowser.checkCanEdit = function () {
+    $.ajax({
+      url: CONTEXT_PATH + "api/repo/files/canEdit",
+      type: "GET",
+      async: true,
+      cache: false,
+      success: (response) => {
+        var canEdit = response === "true";
+        var changed = this.canEdit !== canEdit;
+        this.setCanEdit(canEdit);
+
+        if (!changed || this.FileBrowserView == null) {
+          return;
+        }
+
+        var buttonsType = this.FileBrowserView.getLastClickButtonsType();
+        if (buttonsType && buttonsType.canEdit) {
+          // the buttons are already displayed by now, so a changed permission has to be applied to them
+          buttonsType.canEdit(canEdit);
+        }
+      }
+    });
+  };
 
   FileBrowser.updateShowDescriptions = function (value) {
     this.setShowDescriptions(value);
@@ -212,6 +237,7 @@ define([
     if ( _showDescriptions == undefined ) {
       _showDescriptions = myself.showDescriptions;
     }
+
     myself.fileBrowserModel = new FileBrowserModel({
       spinConfig: spin,
       openFileHandler: myself.openFileHandler,
@@ -374,6 +400,7 @@ define([
       var folderPath = clickedFolder.obj.attr("path");
       if (folderPath == ".trash") {
         this.updateTrashLastClick();
+        FileBrowser.checkCanEdit();
       }
       this.set("clickedFolder", clickedFolder);
       this.updateFolderButtons(folderPath);
@@ -413,10 +440,10 @@ define([
           type: "GET",
           async: true,
           success: function (response) {
-            folderButtons.canPublish(response == "true");
+            folderButtons.canPublish(response == "true", model.get("canEdit"));
           },
           error: function (response) {
-            folderButtons.canPublish(false);
+            folderButtons.canPublish(false, model.get("canEdit"));
           }
         });
 
@@ -437,6 +464,8 @@ define([
             folderButtons.updateFolderPermissionButtons(false, model.get('browserUtils').multiSelectItems, false);
           }
         });
+
+        FileBrowser.checkCanEdit();
       } //else {
         // This is a VFS Connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -468,7 +497,7 @@ define([
 
         if (!didClickTrash) {
           // BISERVER-9127 - Provide the selected path to the FileButtons object
-          fileButtons.onFileSelect(clickedFile.obj.attr("path"));
+          fileButtons.onFileSelect(clickedFile.obj.attr("path"), this.get("canEdit"));
         }
 
         fileButtons.canDownload(this.get("canDownload"));
@@ -491,6 +520,8 @@ define([
             fileButtons.updateFilePermissionButtons(false);
           }
         });
+
+        FileBrowser.checkCanEdit();
       } //else {
         // this is a VFS connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -961,47 +992,36 @@ define([
       $folderBrowserContainer.prepend($(templates.fileBrowserHeader(obj)));
     },
 
-    /**
-     * Hides the content-changing buttons of every button type when the current user lacks the edit permission
-     * (edit-permission in pentaho.xml). Each button type knows which of its buttons those are.
-     *
-     * @this {Backbone.View}
-     * @returns {void}
-     */
-    hideRestrictedButtons: function () {
-      var canEdit = this.model.get("canEdit");
+    getLastClickButtonsType: function() {
+      var lastClick = this.model.getLastClick();
 
-      fileButtons.hideRestrictedButtons(canEdit);
-      folderButtons.hideRestrictedButtons(canEdit);
-      trashButtons.hideRestrictedButtons(canEdit);
-      trashItemButtons.hideRestrictedButtons(canEdit);
-      multiSelectButtons.hideRestrictedButtons(canEdit);
+      switch (lastClick) {
+        case "file":
+          return this.model.defaults.fileButtons;
+        case "folder":
+          return this.model.defaults.folderButtons;
+        case "trash":
+          return this.model.defaults.trashButtons;
+        case "trashItem":
+          return this.model.defaults.trashItemButtons;
+        default:
+          return undefined;
+      }
     },
 
     updateButtons: function () {
-      var $el = $(this.el),
-          $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
-
+      var $el = $(this.el);
+      var $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
       $buttonsContainer.empty();
-      var lastClick = this.model.getLastClick(),
-          folderClicked = this.model.getFolderClicked(),
-          fileClicked = this.model.getFileClicked();
-      var buttonsType;
-      if (lastClick == "file") {
-        buttonsType = this.model.defaults.fileButtons;
-      } else if (lastClick == "folder") {
-        //convert path/title to arrays
-        buttonsType = this.model.defaults.folderButtons;
-      } else if (lastClick == "trash") {
-        buttonsType = this.model.defaults.trashButtons;
-      } else if (lastClick == "trashItem") {
-        buttonsType = this.model.defaults.trashItemButtons;
-      }
+
+      var folderClicked = this.model.getFolderClicked();
+      var fileClicked = this.model.getFileClicked();
 
       var model = this.model; // trap model
 
+      var buttonsType = this.getLastClickButtonsType();
       $buttonsContainer.append($(templates.buttons(buttonsType)));
-      this.hideRestrictedButtons();
+      
 
       // add onClick handler to each button
       $(buttonsType.buttons).each(function (idx, fb) {
@@ -1047,25 +1067,26 @@ define([
         buttonsType.enableButtons(isRepoPath);
       }
 
-      model.updateFolderButtons( folderClicked == undefined ? window.parent.HOME_FOLDER : folderClicked.attr("path") );
+      model.updateFolderButtons(folderClicked == undefined ? window.parent.HOME_FOLDER : folderClicked.attr("path"));
+
+      // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
+      if (!model.get("canEdit") && buttonsType.canEdit) {
+        buttonsType.canEdit(false);
+      }
     },
 
     updateButtonsMulti: function () {
-      var $el = $(this.el),
-          $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
-
+      var $el = $(this.el);
+      var $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
       $buttonsContainer.empty();
-      var lastClick = this.model.getLastClick(),
-          folderClicked = this.model.getFolderClicked(),
-          fileClicked = this.model.getFileClicked();
 
-      var buttonsType = this.model.get("multiSelectButtons");
+      var fileClicked = this.model.getFileClicked();
 
       var model = this.model; // trap model
 
       // require buttons template
+      var buttonsType = this.model.get("multiSelectButtons");
       $buttonsContainer.append($(templates.buttons(buttonsType)));
-      this.hideRestrictedButtons();
 
       // add onClick handler to each button
       $(buttonsType.buttons).each(function (idx, fb) {
@@ -1111,6 +1132,11 @@ define([
       if (selectedFilePath != null && buttonsType.enableButtons) {
         const isRepoPath = isRepositoryPath(selectedFilePath);
         buttonsType.enableButtons(isRepoPath);
+      }
+
+      // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
+      if (!model.get("canEdit") && buttonsType.canEdit) {
+        buttonsType.canEdit(false);
       }
     },
 
@@ -2131,6 +2157,7 @@ define([
     setCanRead: FileBrowser.setCanRead,
     setCanCreate: FileBrowser.setCanCreate,
     setCanEdit: FileBrowser.setCanEdit,
+    checkCanEdit: FileBrowser.checkCanEdit,
     updateShowDescriptions: FileBrowser.updateShowDescriptions,
     update: FileBrowser.update,
     updateData: FileBrowser.updateData,

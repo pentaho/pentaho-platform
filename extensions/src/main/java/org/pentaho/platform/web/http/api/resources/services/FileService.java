@@ -1314,12 +1314,7 @@ public class FileService {
    * @return Boolean representing whether or not user can edit files
    */
   public String doGetCanEdit() {
-    String editPermission = PentahoSystem.getSystemSetting( "edit-permission", "" );
-    if ( editPermission != null && editPermission.length() > 0 ) {
-      return getPolicy().isAllowed( editPermission ) ? "true" : "false";
-    } else {
-      return "true";
-    }
+    return SystemUtils.canEdit() ? "true" : "false";
   }
 
 

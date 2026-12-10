@@ -21,10 +21,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.pentaho.platform.api.engine.IContentGenerator;
-import org.pentaho.platform.api.engine.IContentInfo;
 import org.pentaho.platform.api.engine.IPluginManager;
-import org.pentaho.platform.api.engine.IPluginOperation;
-import org.pentaho.platform.api.repository2.unified.webservices.ExecutableFileTypeDto;
 import org.pentaho.platform.api.repository2.unified.IUnifiedRepository;
 import org.pentaho.platform.api.repository2.unified.RepositoryFile;
 import org.pentaho.platform.api.repository2.unified.UnifiedRepositoryAccessDeniedException;
@@ -40,7 +37,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Collections;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -530,28 +526,6 @@ public class RepositoryResourceTest {
   public void testGetContentGeneratorResponse_ViewerNeverChecksEditPermission() {
     assertEquals( Response.Status.OK.getStatusCode(), getContentGeneratorResponse( "viewer" ).getStatus() );
     verify( repositoryResource, never() ).canEdit();
-  }
-
-  private boolean getExecutableTypeCanEdit( boolean userCanEdit ) {
-    doReturn( userCanEdit ).when( repositoryResource ).canEdit();
-
-    IPluginOperation editOperation = mock( IPluginOperation.class );
-    when( editOperation.getId() ).thenReturn( "EDIT" );
-    when( editOperation.getPerspective() ).thenReturn( "editor" );
-
-    IContentInfo contentInfo = mock( IContentInfo.class );
-    when( contentInfo.getOperations() ).thenReturn( Collections.singletonList( editOperation ) );
-    when( pluginManager.getContentTypes() ).thenReturn( Collections.singleton( "xanalyzer" ) );
-    when( pluginManager.getContentTypeInfo( "xanalyzer" ) ).thenReturn( contentInfo );
-
-    ExecutableFileTypeDto type = repositoryResource.getExecutableTypes().getExecutableFileTypeDtoes().get( 0 );
-    return type.isCanEdit();
-  }
-
-  @Test
-  public void testGetExecutableTypes_CanEditOnlyWhenUserCanEdit() {
-    assertTrue( getExecutableTypeCanEdit( true ) );
-    assertFalse( getExecutableTypeCanEdit( false ) );
   }
   // endregion
 }

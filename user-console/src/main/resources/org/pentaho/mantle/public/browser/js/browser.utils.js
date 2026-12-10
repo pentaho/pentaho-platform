@@ -206,35 +206,48 @@ define([
   BrowserUtils.prototype = local;
 
   /**
-   * Hides the separators that no longer split two groups of visible buttons, e.g. after every button of a group
-   * was hidden. Separators are only ever hidden here, showing them again is up to the code showing the buttons.
+   * Shows the separators that split two groups of visible buttons and hides the ones that do not, e.g. after every
+   * button of a group was hidden, or shown again.
    */
-  BrowserUtils.hideEmptySeparators = function () {
+  BrowserUtils.updateSeparators = function () {
     var hasVisibleButton = false;
-    var lastSeparator = null;
+    var pendingSeparator = null;
 
-    var $items = $("#fileBrowserButtons .body").children();
-    $items.each(function () {
+    $("#fileBrowserButtons .body").children().each(function () {
       var $item = $(this);
       if ($item.hasClass("separator")) {
-        if ($item.css("display") === "none") {
-          return;
-        }
+        $item.hide();
 
         if (hasVisibleButton) {
-          lastSeparator = $item;
+          pendingSeparator = $item;
           hasVisibleButton = false;
-        } else {
-          $item.hide();
         }
       } else if ($item.css("display") !== "none") {
+        if (pendingSeparator) {
+          pendingSeparator.show();
+          pendingSeparator = null;
+        }
+
         hasVisibleButton = true;
       }
     });
+  };
 
-    if (!hasVisibleButton && lastSeparator) {
-      lastSeparator.hide();
-    }
+  /**
+   * Shows the buttons that require the edit permission when the user has it, hides them otherwise, and updates the
+   * separators around them.
+   *
+   * @param {Array<{id: string, requiresEdit?: boolean}>} buttons the buttons of a button type
+   * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
+   */
+  BrowserUtils.applyEditPermission = function (buttons, hasEditPermission) {
+    $(buttons
+      .filter((button) => button.requiresEdit)
+      .map((button) => "#" + button.id)
+      .join(",")
+    ).toggle(hasEditPermission);
+
+    BrowserUtils.updateSeparators();
   };
 
   return BrowserUtils;

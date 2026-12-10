@@ -54,7 +54,7 @@ define([
         {id: "separator"},
         {
           id: "uploadButton",
-          requiresEdit: true,
+          // requiresEdit: true, - not marked, as the visibility is also decided by canUpload (see canEdit and canPublish)
           text: this.i18n.prop('contextAction_upload'),
           handler: $.proxy(that.uploadHandler, that)
         },
@@ -77,22 +77,19 @@ define([
 
     buttons: [],
 
-    canEdit: true,
-
     /**
-     * Hides the content-changing buttons when the user lacks the edit permission. The state is kept, so
-     * the buttons stay hidden when other code shows them again, see enableButtons.
+     * Applies a new value of the edit permission to the buttons already displayed.
      *
-     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
      */
-    hideRestrictedButtons: function (canEdit) {
-      this.canEdit = canEdit;
-      if (!canEdit) {
-        $(this.buttons.filter(function (button) { return button.requiresEdit; })
-          .map(function (button) { return "#" + button.id; }).join(",")).hide();
-      }
-      BrowserUtils.hideEmptySeparators();
+    canEdit: function (hasEditPermission) {
+      BrowserUtils.applyEditPermission(this.buttons, hasEditPermission);
+
+      // Upload is also decided by its own check, which a granted edit permission must not override
+      this.updateUploadButton(hasEditPermission);
     },
+
+    uploadAllowed: true,
 
     initEventHandlers: function () {
       // listen for file action events
@@ -119,38 +116,20 @@ define([
       }
     },
 
-    canPublish: function (canPublish) {
-      if (canPublish) {
-        $('#uploadButton').show();
-      }
-      else {
-        $('#uploadButton').hide();
-      }
-      if ( ( $('#downloadButton').css('display') == "inline-block" ) ||
-          ( $('#uploadButton').css('display') == "inline-block" ) ) {
-        $('#optional-separator').show()
-      }
-      else {
-        $('#optional-separator').hide()
-      }
-      this.hideRestrictedButtons(this.canEdit);
+    canPublish: function (canPublish, hasEditPermission) {
+      this.uploadAllowed = canPublish;
+
+      this.updateUploadButton(hasEditPermission);
     },
 
     canDownload: function (canDownload) {
       if (canDownload) {
         $('#downloadButton').show();
-      }
-      else {
+      } else {
         $('#downloadButton').hide();
       }
-      if ( ( $('#downloadButton').css('display') == "inline-block" ) ||
-          ( $('#uploadButton').css('display') == "inline-block" ) ) {
-        $('#optional-separator').show()
-      }
-      else {
-        $('#optional-separator').hide()
-      }
-      this.hideRestrictedButtons(this.canEdit);
+
+      BrowserUtils.updateSeparators();
     },
 
     updateFolderPermissionButtons: function (permissions, multiSelectItems, renameAllowed) {
@@ -192,7 +171,11 @@ define([
           target.show();
         }
       });
-      this.hideRestrictedButtons(this.canEdit);
+    },
+
+    updateUploadButton: function (hasEditPermission) {
+      $("#uploadButton").toggle(hasEditPermission && this.uploadAllowed);
+      BrowserUtils.updateSeparators();
     },
 
     eventLogger: function (event) {

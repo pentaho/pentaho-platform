@@ -409,7 +409,9 @@
       type: "GET",
       async: true,
       success: function (response) {
-        initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate, (response == "true") );
+        var canEdit = response === "true";
+
+        initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate, canEdit);
       },
       error: function (response) {
         initBrowser(canDownload, showHiddenFiles, showDescriptions, canPublish, canRead, canCreate, false);

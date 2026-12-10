@@ -41,7 +41,6 @@ import org.pentaho.di.core.bowl.Bowl;
 import org.pentaho.di.core.bowl.DefaultBowl;
 import org.pentaho.di.core.vfs.IKettleVFS;
 import org.pentaho.di.core.vfs.KettleVFS;
-import org.pentaho.platform.api.engine.IAuthorizationPolicy;
 import org.pentaho.platform.api.engine.IContentGenerator;
 import org.pentaho.platform.api.engine.IContentInfo;
 import org.pentaho.platform.api.engine.IPluginManager;
@@ -60,6 +59,7 @@ import org.pentaho.platform.engine.core.system.PentahoSystem;
 import org.pentaho.platform.repository.RepositoryDownloadWhitelist;
 import org.pentaho.platform.repository.RepositoryFilenameUtils;
 import org.pentaho.platform.util.RepositoryPathEncoder;
+import org.pentaho.platform.web.http.api.resources.utils.SystemUtils;
 import org.pentaho.platform.web.http.api.resources.utils.XactionSaxonExtensions;
 import org.pentaho.platform.web.http.messages.Messages;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
@@ -648,8 +648,6 @@ public class RepositoryResource extends AbstractJaxRSResource {
   @Facet ( name = "Unsupported" )
   public ExecutableFileTypeDtoWrapper getExecutableTypes() {
     ArrayList<ExecutableFileTypeDto> executableTypes = new ArrayList<>();
-    final boolean userCanEdit = canEdit();
-
     for ( String contentType : pluginManager.getContentTypes() ) {
       IContentInfo contentInfo = pluginManager.getContentTypeInfo( contentType );
       ExecutableFileTypeDto executableFileType = new ExecutableFileTypeDto();
@@ -657,7 +655,7 @@ public class RepositoryResource extends AbstractJaxRSResource {
       executableFileType.setExtension( contentInfo.getExtension() );
       executableFileType.setTitle( contentInfo.getTitle() );
       executableFileType.setCanSchedule( hasOperationId( contentInfo.getOperations(), "SCHEDULE_NEW" ) );
-      executableFileType.setCanEdit( userCanEdit && hasOperationId( contentInfo.getOperations(), "EDIT" ) );
+      executableFileType.setCanEdit( hasOperationId( contentInfo.getOperations(), "EDIT" ) );
       executableTypes.add( executableFileType );
     }
 
@@ -1259,12 +1257,7 @@ public class RepositoryResource extends AbstractJaxRSResource {
   }
 
   boolean canEdit() {
-    String editPermission = PentahoSystem.getSystemSetting( "edit-permission", "" );
-    if ( editPermission != null && editPermission.length() > 0 ) {
-      IAuthorizationPolicy authorizationPolicy = PentahoSystem.get( IAuthorizationPolicy.class );
-      return authorizationPolicy.isAllowed( editPermission );
-    }
-    return true;
+    return SystemUtils.canEdit();
   }
 
   public enum AllowedPrptiTypes {

@@ -58,21 +58,13 @@ define([
 
     buttons: [],
 
-    canEdit: true,
-
     /**
-     * Hides the content-changing buttons when the user lacks the edit permission. The state is kept, so
-     * the buttons stay hidden when other code shows them again, see enableButtons.
+     * Applies a new value of the edit permission to the buttons already displayed.
      *
-     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
      */
-    hideRestrictedButtons: function (canEdit) {
-      this.canEdit = canEdit;
-      if (!canEdit) {
-        $(this.buttons.filter(function (button) { return button.requiresEdit; })
-          .map(function (button) { return "#" + button.id; }).join(",")).hide();
-      }
-      BrowserUtils.hideEmptySeparators();
+    canEdit: function (hasEditPermission) {
+      BrowserUtils.applyEditPermission(this.buttons, hasEditPermission);
     },
 
     initEventHandlers: function () {
@@ -153,7 +145,6 @@ define([
           }
         }
       });
-      this.hideRestrictedButtons(this.canEdit);
     }
 
   };
