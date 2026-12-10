@@ -205,6 +205,38 @@ define([
   }
   BrowserUtils.prototype = local;
 
+  /**
+   * Hides the separators that no longer split two groups of visible buttons, e.g. after every button of a group
+   * was hidden. Separators are only ever hidden here, showing them again is up to the code showing the buttons.
+   */
+  BrowserUtils.hideEmptySeparators = function () {
+    var hasVisibleButton = false;
+    var lastSeparator = null;
+
+    var $items = $("#fileBrowserButtons .body").children();
+    $items.each(function () {
+      var $item = $(this);
+      if ($item.hasClass("separator")) {
+        if ($item.css("display") === "none") {
+          return;
+        }
+
+        if (hasVisibleButton) {
+          lastSeparator = $item;
+          hasVisibleButton = false;
+        } else {
+          $item.hide();
+        }
+      } else if ($item.css("display") !== "none") {
+        hasVisibleButton = true;
+      }
+    });
+
+    if (!hasVisibleButton && lastSeparator) {
+      lastSeparator.hide();
+    }
+  };
+
   return BrowserUtils;
 
 });

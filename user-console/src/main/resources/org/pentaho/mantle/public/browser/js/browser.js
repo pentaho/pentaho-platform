@@ -90,6 +90,7 @@ define([
   FileBrowser.canPublish = false;
   FileBrowser.canRead = false;
   FileBrowser.canCreate = false;
+  FileBrowser.canEdit = false;
 
   /**
    * Encode a path that has the slashes converted to colons
@@ -125,6 +126,16 @@ define([
 
   FileBrowser.setCanCreate = function (value) {
     this.canCreate = value;
+  }
+
+  FileBrowser.setCanEdit = function (value) {
+    this.canEdit = value;
+
+    fileButtons.hideRestrictedButtons(value);
+    folderButtons.hideRestrictedButtons(value);
+    trashButtons.hideRestrictedButtons(value);
+    trashItemButtons.hideRestrictedButtons(value);
+    multiSelectButtons.hideRestrictedButtons(value);
   }
 
   FileBrowser.updateShowDescriptions = function (value) {
@@ -210,6 +221,7 @@ define([
       canPublish: myself.canPublish,
       canRead: myself.canRead,
       canCreate: myself.canCreate,
+      canEdit: myself.canEdit,
       startFolder: initialPath,
       clickedFolder: _clikedFolder,
       clickedFile: _clickedFile,
@@ -949,6 +961,23 @@ define([
       $folderBrowserContainer.prepend($(templates.fileBrowserHeader(obj)));
     },
 
+    /**
+     * Hides the content-changing buttons of every button type when the current user lacks the edit permission
+     * (edit-permission in pentaho.xml). Each button type knows which of its buttons those are.
+     *
+     * @this {Backbone.View}
+     * @returns {void}
+     */
+    hideRestrictedButtons: function () {
+      var canEdit = this.model.get("canEdit");
+
+      fileButtons.hideRestrictedButtons(canEdit);
+      folderButtons.hideRestrictedButtons(canEdit);
+      trashButtons.hideRestrictedButtons(canEdit);
+      trashItemButtons.hideRestrictedButtons(canEdit);
+      multiSelectButtons.hideRestrictedButtons(canEdit);
+    },
+
     updateButtons: function () {
       var $el = $(this.el),
           $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
@@ -972,6 +1001,7 @@ define([
       var model = this.model; // trap model
 
       $buttonsContainer.append($(templates.buttons(buttonsType)));
+      this.hideRestrictedButtons();
 
       // add onClick handler to each button
       $(buttonsType.buttons).each(function (idx, fb) {
@@ -1033,8 +1063,9 @@ define([
 
       var model = this.model; // trap model
 
-      //require buttons template
+      // require buttons template
       $buttonsContainer.append($(templates.buttons(buttonsType)));
+      this.hideRestrictedButtons();
 
       // add onClick handler to each button
       $(buttonsType.buttons).each(function (idx, fb) {
@@ -2099,6 +2130,7 @@ define([
     setCanPublish: FileBrowser.setCanPublish,
     setCanRead: FileBrowser.setCanRead,
     setCanCreate: FileBrowser.setCanCreate,
+    setCanEdit: FileBrowser.setCanEdit,
     updateShowDescriptions: FileBrowser.updateShowDescriptions,
     update: FileBrowser.update,
     updateData: FileBrowser.updateData,

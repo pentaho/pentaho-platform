@@ -16,11 +16,15 @@ package org.pentaho.platform.web.http.api.resources;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import jakarta.servlet.http.HttpServletResponse;
+import org.pentaho.commons.util.repository.exception.PermissionDeniedException;
 import org.pentaho.platform.api.engine.IParameterProvider;
 import org.pentaho.platform.api.repository2.unified.RepositoryFile;
 import org.pentaho.platform.engine.services.solution.SimpleContentGenerator;
 import org.pentaho.platform.util.beans.ActionHarness;
+import org.pentaho.platform.web.http.api.resources.services.FileService;
 
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Iterator;
 
@@ -53,6 +57,35 @@ public abstract class FileResourceContentGenerator extends SimpleContentGenerato
     this.setOutputStream( out );
     this.setRepositoryFile( file );
     this.execute();
+  }
+
+  /**
+   * Whether the current user holds the edit permission configured in pentaho.xml (<code>edit-permission</code>).
+   */
+  protected boolean canEdit() {
+    return Boolean.parseBoolean( new FileService().doGetCanEdit() );
+  }
+
+  /**
+   * Checks the edit permission. When the user cannot edit, the request is answered with 403 and the caller must stop
+   * processing.
+   *
+   * @return true if the user can edit and processing may continue
+   * @throws PermissionDeniedException if the user cannot edit and there is no HTTP response to answer on
+   */
+  protected boolean ensureCanEdit() throws IOException, PermissionDeniedException {
+    if ( canEdit() ) {
+      return true;
+    }
+
+    IParameterProvider pathParams = parameterProviders.get( "path" );
+    Object response = pathParams == null ? null : pathParams.getParameter( "httpresponse" );
+    if ( response instanceof HttpServletResponse ) {
+      ( (HttpServletResponse) response ).sendError( HttpServletResponse.SC_FORBIDDEN );
+      return false;
+    }
+
+    throw new PermissionDeniedException();
   }
 
   @Override

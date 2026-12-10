@@ -13,9 +13,10 @@
 
 
 define([
+  "./browser.utils",
   "common-ui/jquery-pentaho-i18n",
   "common-ui/jquery"
-], function () {
+], function (BrowserUtils) {
 
   var local = {
     renameDialog: null,
@@ -27,28 +28,33 @@ define([
       that.buttons = [
         {
           id: "newFolderButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_newFolder'),
           handler: $.proxy(that.newFolderHandler, that)
         },
         {
           id: "deleteFolderButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_delete'),
           handler: $.proxy(that.deleteFolderHandler, that)
         },
         {
           id: "renameButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_rename'),
           handler: $.proxy(that.renameHandler, that)
         },
         {id: "separator"},
         {
           id: "pasteButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_paste'),
           handler: $.proxy(that.pasteHandler, that)
         },
         {id: "separator"},
         {
           id: "uploadButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_upload'),
           handler: $.proxy(that.uploadHandler, that)
         },
@@ -70,6 +76,23 @@ define([
     },
 
     buttons: [],
+
+    canEdit: true,
+
+    /**
+     * Hides the content-changing buttons when the user lacks the edit permission. The state is kept, so
+     * the buttons stay hidden when other code shows them again, see enableButtons.
+     *
+     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     */
+    hideRestrictedButtons: function (canEdit) {
+      this.canEdit = canEdit;
+      if (!canEdit) {
+        $(this.buttons.filter(function (button) { return button.requiresEdit; })
+          .map(function (button) { return "#" + button.id; }).join(",")).hide();
+      }
+      BrowserUtils.hideEmptySeparators();
+    },
 
     initEventHandlers: function () {
       // listen for file action events
@@ -110,6 +133,7 @@ define([
       else {
         $('#optional-separator').hide()
       }
+      this.hideRestrictedButtons(this.canEdit);
     },
 
     canDownload: function (canDownload) {
@@ -126,6 +150,7 @@ define([
       else {
         $('#optional-separator').hide()
       }
+      this.hideRestrictedButtons(this.canEdit);
     },
 
     updateFolderPermissionButtons: function (permissions, multiSelectItems, renameAllowed) {
@@ -167,6 +192,7 @@ define([
           target.show();
         }
       });
+      this.hideRestrictedButtons(this.canEdit);
     },
 
     eventLogger: function (event) {
