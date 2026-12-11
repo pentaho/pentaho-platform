@@ -1103,7 +1103,7 @@ public class FileServiceTest {
     doThrow( new RuntimeException( "restore log is unwritable" ) ).when( importLogger ).error( anyString() );
 
     SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
-    when( detector.isCausedBySessionExpiration( importException ) ).thenReturn( true );
+    when( detector.isSessionExpired( any() ) ).thenReturn( true );
     fileService.setSessionExpirationDetector( detector );
 
     File logFile = File.createTempFile( "biserver15532", ".log" );
@@ -1271,7 +1271,6 @@ public class FileServiceTest {
     doThrow( importException ).when( importer ).importFile( any() );
 
     SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
-    when( detector.isCausedBySessionExpiration( importException ) ).thenReturn( false );
     when( detector.isSessionExpired( any() ) ).thenReturn( false );
     fileService.setSessionExpirationDetector( detector );
 
@@ -1311,7 +1310,7 @@ public class FileServiceTest {
     doThrow( new RuntimeException( "restore log is unwritable" ) ).when( importLogger ).error( anyString() );
 
     SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
-    when( detector.isCausedBySessionExpiration( importException ) ).thenReturn( true );
+    when( detector.isSessionExpired( any() ) ).thenReturn( true );
     fileService.setSessionExpirationDetector( detector );
 
     File logFile = File.createTempFile( "biserver15532", ".log" );
@@ -1358,7 +1357,6 @@ public class FileServiceTest {
     } ).when( importLogger ).startJob( any( OutputStream.class ), any(), any(), any() );
 
     SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
-    when( detector.isCausedBySessionExpiration( importException ) ).thenReturn( false );
     doThrow( new RuntimeException( "session probe blew up" ) ).when( detector ).isSessionExpired( any() );
     fileService.setSessionExpirationDetector( detector );
 
@@ -1399,7 +1397,6 @@ public class FileServiceTest {
     doThrow( importException ).when( importer ).importFile( any() );
 
     SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
-    when( detector.isCausedBySessionExpiration( importException ) ).thenReturn( false );
     when( detector.isSessionExpired( any() ) ).thenReturn( false );
     fileService.setSessionExpirationDetector( detector );
 
@@ -1423,18 +1420,22 @@ public class FileServiceTest {
   }
 
   @Test
-  public void shouldReportSessionExpirationFromImportExceptionCause() throws Exception {
+  public void shouldReportSessionExpirationInsteadOfTheImportFailure() throws Exception {
+    // Once the session became invalid the advice is the same whatever failed, so the expiration takes precedence and
+    // the import failure is kept as its cause: the restore log and the caller agree.
+    assertLocalized( "FileService.ERROR_RESTORE_SESSION_EXPIRED", EXPECTED_SESSION_EXPIRED_MESSAGE );
+    captureServerLog();
     doReturn( true ).when( fileService ).doCanAdminister();
     doNothing().when( fileService ).clearBowlCache();
 
     IPlatformImporter importer = mock( IPlatformImporter.class );
     IRepositoryImportLogger importLogger = mock( IRepositoryImportLogger.class );
-    PlatformImportException importException = new PlatformImportException( "General Error",
-      new IllegalStateException( "getAttribute: Session already invalidated" ) );
+    PlatformImportException importException = new PlatformImportException( "unrelated content failure" );
     when( importer.getRepositoryImportLogger() ).thenReturn( importLogger );
     doThrow( importException ).when( importer ).importFile( any() );
 
-    SessionExpirationDetector detector = new SessionExpirationDetector();
+    SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
+    when( detector.isSessionExpired( any() ) ).thenReturn( true );
     fileService.setSessionExpirationDetector( detector );
 
     File logFile = File.createTempFile( "biserver15532", ".log" );
@@ -1452,13 +1453,128 @@ public class FileServiceTest {
       } catch ( PlatformImportException expected ) {
         assertEquals( EXPECTED_SESSION_EXPIRED_MESSAGE, expected.getMessage() );
         assertEquals( PlatformImportException.SESSION_EXPIRED, expected.getErrorStatus() );
-        // The failure that revealed the expiration is chained so the stack identifying the layer that rejected the
-        // invalidated session is not lost.
         assertSame( importException, expected.getCause() );
       }
     }
 
     verify( importLogger ).error( EXPECTED_SESSION_EXPIRED_MESSAGE );
+    verify( importLogger ).endJob();
+    // The client only receives the curated message, so the failure's stack must still reach the server log.
+    assertTrue( serverLog.toString().contains( EXPECTED_SESSION_EXPIRED_MESSAGE ) );
+    assertTrue( serverLog.toString().contains( "unrelated content failure" ) );
+  }
+
+  @Test
+  public void shouldReportSessionExpirationInsteadOfARuntimeImportFailure() throws Exception {
+    doReturn( true ).when( fileService ).doCanAdminister();
+    doNothing().when( fileService ).clearBowlCache();
+
+    IPlatformImporter importer = mock( IPlatformImporter.class );
+    IRepositoryImportLogger importLogger = mock( IRepositoryImportLogger.class );
+    RuntimeException importException = new RuntimeException( "unrelated runtime failure" );
+    when( importer.getRepositoryImportLogger() ).thenReturn( importLogger );
+    doThrow( importException ).when( importer ).importFile( any() );
+
+    SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
+    when( detector.isSessionExpired( any() ) ).thenReturn( true );
+    fileService.setSessionExpirationDetector( detector );
+
+    File logFile = File.createTempFile( "biserver15532", ".log" );
+    logFile.deleteOnExit();
+    InputStream backup = mock( InputStream.class );
+    String logFilePath = logFile.getAbsolutePath();
+
+    try ( MockedStatic<PentahoSystem> pentahoSystem = mockStatic( PentahoSystem.class );
+          MockedStatic<PentahoSessionHolder> sessionHolder = mockStatic( PentahoSessionHolder.class ) ) {
+      pentahoSystem.when( () -> PentahoSystem.get( IPlatformImporter.class ) ).thenReturn( importer );
+      sessionHolder.when( PentahoSessionHolder::getSession ).thenReturn( mock( IPentahoSession.class ) );
+
+      PlatformImportException thrown = assertThrows( PlatformImportException.class,
+        () -> fileService.systemRestore( backup, "true", "true", "true", logFilePath, "DEBUG", "backup.zip" ) );
+      assertEquals( PlatformImportException.SESSION_EXPIRED, thrown.getErrorStatus() );
+      assertSame( importException, thrown.getCause() );
+    }
+
+    verify( importLogger ).error( EXPECTED_SESSION_EXPIRED_MESSAGE );
+    verify( importLogger ).endJob();
+  }
+
+  @Test
+  public void shouldLetAnErrorPropagateAndStillCompleteTheRestoreLog() throws Exception {
+    // Errors are not held or replaced by SESSION_EXPIRED, but the restore log is still completed and flushed.
+    doReturn( true ).when( fileService ).doCanAdminister();
+    doNothing().when( fileService ).clearBowlCache();
+
+    IPlatformImporter importer = mock( IPlatformImporter.class );
+    IRepositoryImportLogger importLogger = mock( IRepositoryImportLogger.class );
+    Error importError = new Error( "fatal" );
+    when( importer.getRepositoryImportLogger() ).thenReturn( importLogger );
+    doThrow( importError ).when( importer ).importFile( any() );
+    String loggedLine = "restore log line written before the error";
+    doAnswer( invocation -> {
+      invocation.getArgument( 0, OutputStream.class ).write( loggedLine.getBytes( StandardCharsets.UTF_8 ) );
+      return null;
+    } ).when( importLogger ).startJob( any( OutputStream.class ), any(), any(), any() );
+
+    SessionExpirationDetector detector = mock( SessionExpirationDetector.class );
+    when( detector.isSessionExpired( any() ) ).thenReturn( true );
+    fileService.setSessionExpirationDetector( detector );
+
+    File logFile = File.createTempFile( "biserver15532", ".log" );
+    logFile.deleteOnExit();
+    InputStream backup = mock( InputStream.class );
+    String logFilePath = logFile.getAbsolutePath();
+
+    try ( MockedStatic<PentahoSystem> pentahoSystem = mockStatic( PentahoSystem.class );
+          MockedStatic<PentahoSessionHolder> sessionHolder = mockStatic( PentahoSessionHolder.class ) ) {
+      pentahoSystem.when( () -> PentahoSystem.get( IPlatformImporter.class ) ).thenReturn( importer );
+      sessionHolder.when( PentahoSessionHolder::getSession ).thenReturn( mock( IPentahoSession.class ) );
+
+      Error thrown = assertThrows( Error.class,
+        () -> fileService.systemRestore( backup, "true", "true", "true", logFilePath, "DEBUG", "backup.zip" ) );
+      assertSame( importError, thrown );
+    }
+
+    verify( importLogger ).error( EXPECTED_SESSION_EXPIRED_MESSAGE );
+    verify( importLogger ).endJob();
+    assertEquals( loggedLine, new String( Files.readAllBytes( logFile.toPath() ), StandardCharsets.UTF_8 ) );
+  }
+
+  @Test
+  public void shouldPropagateTheImportFailureWhenTheSessionIsStillValid() throws Exception {
+    // Only the session probe decides: an exception that merely looks like an invalidated-session error does not
+    // turn into SESSION_EXPIRED while the session bound to the request is still valid.
+    doReturn( true ).when( fileService ).doCanAdminister();
+    doNothing().when( fileService ).clearBowlCache();
+
+    IPlatformImporter importer = mock( IPlatformImporter.class );
+    IRepositoryImportLogger importLogger = mock( IRepositoryImportLogger.class );
+    PlatformImportException importException = new PlatformImportException( "General Error",
+      new IllegalStateException( "getAttribute: Session already invalidated" ) );
+    when( importer.getRepositoryImportLogger() ).thenReturn( importLogger );
+    doThrow( importException ).when( importer ).importFile( any() );
+
+    fileService.setSessionExpirationDetector( new SessionExpirationDetector() );
+    IPentahoSession validSession = mock( IPentahoSession.class );
+
+    File logFile = File.createTempFile( "biserver15532", ".log" );
+    logFile.deleteOnExit();
+
+    try ( MockedStatic<PentahoSystem> pentahoSystem = mockStatic( PentahoSystem.class );
+          MockedStatic<PentahoSessionHolder> sessionHolder = mockStatic( PentahoSessionHolder.class ) ) {
+      pentahoSystem.when( () -> PentahoSystem.get( IPlatformImporter.class ) ).thenReturn( importer );
+      sessionHolder.when( PentahoSessionHolder::getSession ).thenReturn( validSession );
+
+      try {
+        fileService.systemRestore( mock( InputStream.class ), "true", "true", "true", logFile.getAbsolutePath(),
+          "DEBUG", "backup.zip" );
+        fail( "The original PlatformImportException was expected" );
+      } catch ( PlatformImportException expected ) {
+        assertSame( importException, expected );
+      }
+    }
+
+    verify( importLogger, never() ).error( anyString() );
     verify( importLogger ).endJob();
   }
 

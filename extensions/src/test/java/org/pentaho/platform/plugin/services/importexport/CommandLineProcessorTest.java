@@ -158,6 +158,16 @@ public class CommandLineProcessorTest extends Assert {
   }
 
   @Test
+  public void describeThrowableListsTheCauseChainAndOmitsBlankMessages() throws Exception {
+    CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "restore", null );
+    Throwable chain = new RuntimeException( "outer", new IllegalStateException( "  ", new ConnectException() ) );
+
+    assertEquals( "RuntimeException: outer -> IllegalStateException -> ConnectException",
+      commandLineProcessor.describeThrowable( chain ) );
+    assertEquals( "", commandLineProcessor.describeThrowable( null ) );
+  }
+
+  @Test
   public void describeThrowableStopsAtCircularCauseChain() throws Exception {
     CommandLineProcessor commandLineProcessor = createCommandLineProcessor( "restore", null );
     Throwable first = new RuntimeException( "first" );

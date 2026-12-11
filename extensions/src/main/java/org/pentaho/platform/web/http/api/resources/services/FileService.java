@@ -226,18 +226,14 @@ public class FileService {
    * The restore log is finalized and written on both success and failure. If the backing HTTP session expires while
    * the synchronous restore is running, an actionable explanation is added to that log and a
    * {@link PlatformImportException} tagged {@link PlatformImportException#SESSION_EXPIRED} is thrown so the REST layer
-   * does not report a false success. Unrelated checked and runtime import failures are propagated unchanged.
+   * does not report a false success. This takes precedence over any import failure, which is kept as its cause, so
+   * the restore log and the caller always agree. Without an expired session, checked and runtime import failures are
+   * propagated unchanged.
    * <p>
-   * Two consequences of that ordering are intentional and worth knowing before changing this method:
-   * <ul>
-   *   <li>When an unrelated failure is propagating <em>and</em> the session also expired, the restore log records the
-   *       session expiration while the caller receives the unrelated failure. The log explains why the restored
-   *       content is incomplete; the caller is told what actually interrupted the operation.</li>
-   *   <li>Session detection relies on {@link PentahoSessionHolder#getSession()} returning the session bound to the
-   *       request thread. If this method is ever invoked outside a servlet request, or with a detached session, the
-   *       probe silently reports "not expired" and the pre-fix false success returns. See
-   *       {@link org.pentaho.platform.plugin.services.importexport.SessionExpirationDetector#isSessionExpired}.</li>
-   * </ul>
+   * Session detection relies on {@link PentahoSessionHolder#getSession()} returning the session bound to the request
+   * thread. If this method is ever invoked outside a servlet request, or with a detached session, the probe silently
+   * reports "not expired" and the pre-fix false success returns. See
+   * {@link org.pentaho.platform.plugin.services.importexport.SessionExpirationDetector#isSessionExpired}.
    *
    * @param fileUpload the system backup bundle stream
    * @param overwriteFile whether existing repository files should be overwritten; defaults to {@code true}
@@ -350,45 +346,47 @@ public class FileService {
   /**
    * Runs the restore and finalizes the restore log on both success and failure.
    * <p>
-   * A failure caused by an expired HTTP session is replaced by a {@link PlatformImportException} tagged
-   * {@link PlatformImportException#SESSION_EXPIRED}; unrelated checked and runtime failures propagate unchanged.
+   * Once the import has finished, successfully or not, the session is probed. If it became invalid during the restore,
+   * a {@link PlatformImportException} tagged {@link PlatformImportException#SESSION_EXPIRED} is thrown, with any import
+   * failure kept as its cause: the advice to the user is the same whatever failed, because the restore may be
+   * incomplete and has to be rerun with a longer session timeout. Otherwise checked and runtime import failures
+   * propagate unchanged.
    */
   private void performRestoreAndWriteLog( IPlatformImporter importer, RepositoryFileImportBundle.Builder bundleBuilder,
                                           IRepositoryImportLogger importLogger, ByteArrayOutputStream importLoggerStream,
                                           FileOutputStream logOutputStream ) throws PlatformImportException {
-    boolean sessionExpired = false;
-    Throwable expirationFailure = null;
+    Exception importFailure = null;
+    boolean sessionExpired;
     try {
       importer.importFile( bundleBuilder.build() );
     } catch ( PlatformImportException | RuntimeException e ) {
-      sessionExpired = sessionExpirationDetector.isCausedBySessionExpiration( e );
-      if ( !sessionExpired ) {
-        throw e;
-      }
-      expirationFailure = recordSessionExpirationFailure( e );
+      // Held rather than rethrown: an expired session takes precedence over it, as its cause.
+      importFailure = e;
     } finally {
-      // Every statement here must be total. This block runs while a failure may already be propagating, and it owns
-      // both the restore log's completion and the flush of that log to disk. Anything throwing out of here would
-      // replace the in-flight failure and leave the log unwritten. The log file itself is closed by the caller's
-      // try-with-resources.
-      //
-      // The probe runs unconditionally, including while an unrelated failure is propagating. That is deliberate: if
-      // the session really did expire, every import step after that point was rejected for that reason, so the
-      // restore log must say so even though the caller will be told about the unrelated failure instead. The log and
-      // the console can therefore disagree, and the log is the one that reflects why the content is incomplete.
-      sessionExpired = sessionExpired || probeSessionExpiration();
+      // Every statement here must be total. This block owns both the restore log's completion and the flush of that
+      // log to disk, and also runs while an Error is propagating; anything throwing out of here would leave the log
+      // unwritten. The log file itself is closed by the caller's try-with-resources.
+      sessionExpired = probeSessionExpiration();
       if ( sessionExpired ) {
+        if ( importFailure != null ) {
+          // Keeps the stack of the failure in the server log, since the client only receives the curated message.
+          reportToServerLog( RESTORE_SESSION_EXPIRED_MESSAGE_KEY, importFailure );
+        }
         logSessionExpirationToRestoreLog( importLogger );
       }
       endRestoreLog( importLogger );
       writeLog( importLoggerStream, logOutputStream );
     }
     if ( sessionExpired ) {
-      // SESSION_EXPIRED marks the message as a curated explanation that the REST layer may return to the client. The
-      // failure that revealed the expiration is chained so the server log keeps the stack showing which layer
-      // rejected the invalidated session; it is null when only the final session probe detected the expiration.
+      // SESSION_EXPIRED marks the message as a curated explanation that the REST layer may return to the client.
       throw new PlatformImportException( Messages.getInstance().getString( RESTORE_SESSION_EXPIRED_MESSAGE_KEY ),
-        PlatformImportException.SESSION_EXPIRED, expirationFailure );
+        PlatformImportException.SESSION_EXPIRED, importFailure );
+    }
+    if ( importFailure instanceof PlatformImportException platformImportException ) {
+      throw platformImportException;
+    }
+    if ( importFailure instanceof RuntimeException runtimeException ) {
+      throw runtimeException;
     }
   }
 
@@ -406,19 +404,6 @@ public class FileService {
   }
 
   /**
-   * Logs an import failure that is being replaced by the curated session-expiration message and returns it so it can
-   * be chained as the cause. Without this the original stack trace, which identifies the layer that rejected the
-   * invalidated session, would be lost entirely.
-   *
-   * @param importFailure the failure that revealed the session expiration
-   * @return the same failure, for chaining
-   */
-  private Throwable recordSessionExpirationFailure( Throwable importFailure ) {
-    logger.error( Messages.getInstance().getString( RESTORE_SESSION_EXPIRED_MESSAGE_KEY ), importFailure );
-    return importFailure;
-  }
-
-  /**
    * Writes the session-expiration explanation into the restore log without throwing an exception.
    * <p>
    * This runs in a {@code finally} block, before {@code endJob()} and before the log is flushed to disk, and possibly
@@ -432,7 +417,7 @@ public class FileService {
     try {
       importLogger.error( Messages.getInstance().getString( RESTORE_SESSION_EXPIRED_MESSAGE_KEY ) );
     } catch ( Exception loggingFailure ) {
-      reportRestoreLogFailure( "FileService.ERROR_UNABLE_TO_RECORD_SESSION_EXPIRATION", loggingFailure );
+      reportToServerLog( "FileService.ERROR_UNABLE_TO_RECORD_SESSION_EXPIRATION", loggingFailure );
     }
   }
 
@@ -450,7 +435,7 @@ public class FileService {
     try {
       return sessionExpirationDetector.isSessionExpired( PentahoSessionHolder.getSession() );
     } catch ( Exception probeFailure ) {
-      reportRestoreLogFailure( "FileService.ERROR_UNABLE_TO_PROBE_SESSION", probeFailure );
+      reportToServerLog( "FileService.ERROR_UNABLE_TO_PROBE_SESSION", probeFailure );
       return false;
     }
   }
@@ -468,23 +453,25 @@ public class FileService {
     try {
       importLogger.endJob();
     } catch ( Exception endJobFailure ) {
-      reportRestoreLogFailure( "FileService.ERROR_UNABLE_TO_COMPLETE_RESTORE_LOG", endJobFailure );
+      reportToServerLog( "FileService.ERROR_UNABLE_TO_COMPLETE_RESTORE_LOG", endJobFailure );
     }
   }
 
   /**
-   * Reports a failure of the restore-log machinery to the server log, without throwing an exception.
+   * Reports a failure to the server log, without throwing an exception.
    * <p>
-   * The callers are the total helpers used by the {@code systemRestore(...)} {@code finally} block, so this is their
-   * last line of defense: resolving the message or writing to the server log must not be able to escape and mask the
-   * failure the caller is about to propagate. If even that fails there is nowhere left to report it, so it is dropped.
+   * It is used from the {@code systemRestore(...)} {@code finally} block, both for failures of the restore-log
+   * machinery and for an import failure that is superseded by {@link PlatformImportException#SESSION_EXPIRED}, whose
+   * stack would otherwise never reach the server log. Resolving the message or writing to the server log must therefore
+   * not be able to escape and leave the restore log unwritten. If even that fails there is nowhere left to report it,
+   * so it is dropped.
    * {@link Error}s are deliberately not caught by these helpers: they signal a JVM-level problem that must not be
    * swallowed.
    *
    * @param messageKey the message bundle key describing what could not be done
    * @param failure the failure to report
    */
-  private void reportRestoreLogFailure( String messageKey, Throwable failure ) {
+  private void reportToServerLog( String messageKey, Throwable failure ) {
     try {
       logger.error( Messages.getInstance().getString( messageKey ), failure );
     } catch ( Exception reportingFailure ) {
