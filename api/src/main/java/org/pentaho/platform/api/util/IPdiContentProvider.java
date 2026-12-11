@@ -14,6 +14,7 @@
 
 package org.pentaho.platform.api.util;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -46,28 +47,27 @@ public interface IPdiContentProvider {
   Map<String, String> getUserParameters( String kettleFilePath );
 
   /**
-   * lists variables for a given a ktr/kjb filePath outside a Project context
+   * lists variables for a given a ktr/kjb filePath, without user-set variables
    *
    * @param kettleFilePath
    *          ktr/kjb filePath
    * @return list of variables' name
-   * @deprecated Use {@link #getVariables(String, String)}. This method stays for backward compatibility.
+   * @deprecated Use {@link #getVariables(String, Map)}. This method stays for backward compatibility.
    */
   @Deprecated
   default Map<String, String> getVariables( String kettleFilePath ) {
-    return getVariables( kettleFilePath, null );
+    return getVariables( kettleFilePath, Collections.emptyMap() );
   }
 
   /**
-   * lists variables for a given ktr/kjb filePath
+   * lists variables for a given ktr/kjb filePath. The provider sets the user-set variables in the variable space
+   * before it loads the file, and again after it loads the file, because loading can override them.
    *
    * @param kettleFilePath ktr/kjb filePath
-   * @param projectDir PDI Project directory, or <code>null</code> for a file outside a Project
+   * @param userSetVariables variables that the user set, or an empty map when the user set none
    * @return list of variables' name
    */
-  default Map<String, String> getVariables( String kettleFilePath, String projectDir ) {
-    return getVariables( kettleFilePath );
-  }
+  Map<String, String> getVariables( String kettleFilePath, Map<String, String> userSetVariables );
 
   /**
    * lists user input parameters for a given FileObject
@@ -81,26 +81,27 @@ public interface IPdiContentProvider {
   }
 
   /**
-   * lists variables for a given ktr/kjb FileObject outside a Project context
+   * lists variables for a given ktr/kjb FileObject, without user-set variables
    *
    * @param fileObject
    *                   ktr/kjb FileObject
    * @return list of variables' name
-   * @deprecated Use {@link #getVariables(Object, String)}. This method stays for backward compatibility.
+   * @deprecated Use {@link #getVariables(Object, Map)}. This method stays for backward compatibility.
    */
   @Deprecated
   default Map<String, String> getVariables( Object fileObject ) {
-    return getVariables( fileObject, null );
+    return getVariables( fileObject, Collections.emptyMap() );
   }
 
   /**
-   * lists variables for a given ktr/kjb FileObject
+   * lists variables for a given ktr/kjb FileObject. The provider sets the user-set variables in the variable space
+   * before it loads the file, and again after it loads the file, because loading can override them.
    *
    * @param fileObject ktr/kjb FileObject
-   * @param projectDir PDI Project directory, or <code>null</code> for a file outside a Project
-   * @return list of variables' name
+   * @param userSetVariables variables that the user set, or an empty map when the user set none
+   * @return list of variables' name; empty unless the provider supports FileObject
    */
-  default Map<String, String> getVariables( Object fileObject, String projectDir ) {
-    return getVariables( fileObject );
+  default Map<String, String> getVariables( Object fileObject, Map<String, String> userSetVariables ) {
+    return new HashMap<>();
   }
 }
