@@ -15,11 +15,6 @@ package org.pentaho.platform.plugin.services.importexport;
 
 import org.pentaho.platform.api.engine.IPentahoSession;
 
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Locale;
-import java.util.Set;
-
 /**
  * Detects whether the HTTP session backing a long-running import/export request has already been invalidated by the
  * servlet container.
@@ -30,25 +25,16 @@ import java.util.Set;
  * repository, security or scheduler call then fails with an unrelated looking error, which makes the resulting restore
  * log very hard to interpret.
  * <p>
- * This detector gives callers a cheap way to distinguish "the session expired" from genuine content failures so that
- * an actionable message can be reported to the user. Direct probes do not inspect exception text, because Tomcat
- * localizes its invalid-session messages. Cause-chain inspection supports both the English message and Tomcat's
- * locale-independent stack frame.
+ * This detector gives callers a cheap way to find out whether the session became invalid during such an operation, so
+ * that an actionable message can be reported to the user. It relies only on the Servlet API contract that reading
+ * from an invalidated session throws {@link IllegalStateException}, not on the exception text, which Tomcat localizes.
+ * Probing the session once the operation has finished also catches failures that were swallowed during it, such as the
+ * per-item failures {@code SolutionImportHandler} continues past.
  * <p>
- * <b>Detection is best-effort and deliberately one-sided.</b> A {@code true} result is reliable: something really did
- * touch an invalidated session. A {@code false} result only means no evidence was found, and must never be read as
- * proof that the session is alive. Both methods can miss an expiration, for different reasons:
- * <ul>
- *   <li>{@link #isSessionExpired(IPentahoSession)} depends on being handed the container-backed session for the
- *       request thread. A detached implementation such as {@code StandaloneSession} answers attribute reads normally
- *       and therefore always reports {@code false}.</li>
- *   <li>{@link #isCausedBySessionExpiration(Throwable)} depends on the container error still being reachable in the
- *       cause chain. Layers that log and swallow — {@code ExceptionLoggingDecorator} rewrapping into a generic
- *       {@code UnifiedRepositoryException}, or {@code SolutionImportHandler} continuing past per-item failures — can
- *       drop it entirely.</li>
- * </ul>
- * Callers should therefore combine both signals, as {@code FileService.systemRestore(...)} does: inspect the failure
- * that escaped, and additionally probe the session once the operation has finished.
+ * <b>Detection is deliberately one-sided.</b> A {@code true} result is reliable: the session really was invalidated.
+ * A {@code false} result must never be read as proof that the session is alive, because the probe depends on being
+ * handed the container-backed session for the request thread: a detached implementation such as
+ * {@code StandaloneSession} answers attribute reads normally and therefore always reports {@code false}.
  */
 public class SessionExpirationDetector {
 
@@ -58,8 +44,6 @@ public class SessionExpirationDetector {
    */
   private static final String SESSION_LIVENESS_PROBE_ATTRIBUTE =
     "org.pentaho.platform.importexport.sessionLivenessProbe";
-
-  private static final String SESSION_INVALIDATED_MARKER = "session already invalidated";
 
   /**
    * Checks whether the given session has already been invalidated by the servlet container. Any
@@ -85,42 +69,5 @@ public class SessionExpirationDetector {
     } catch ( IllegalStateException e ) {
       return true;
     }
-  }
-
-  /**
-   * Walks the cause chain looking for the servlet container error raised when an invalidated session is accessed.
-   * Detection uses either the English invalid-session marker or Tomcat's {@code StandardSession.getAttribute} stack
-   * frame, which remains stable when the exception message is localized. Circular cause chains are traversed safely.
-   *
-   * @param throwable the throwable to inspect, may be {@code null}
-   * @return {@code true} when the throwable was caused by an expired session; {@code false} when no evidence was
-   *         found, which is not proof that the session is alive
-   */
-  public boolean isCausedBySessionExpiration( Throwable throwable ) {
-    Set<Throwable> visited = Collections.newSetFromMap( new IdentityHashMap<>() );
-    Throwable current = throwable;
-    while ( current != null && visited.add( current ) ) {
-      if ( current instanceof IllegalStateException
-        && ( hasInvalidatedSessionMessage( current ) || originatesFromTomcatSessionAttributeAccess( current ) ) ) {
-        return true;
-      }
-      current = current.getCause();
-    }
-    return false;
-  }
-
-  private boolean hasInvalidatedSessionMessage( Throwable throwable ) {
-    String message = throwable.getMessage();
-    return message != null && message.toLowerCase( Locale.ROOT ).contains( SESSION_INVALIDATED_MARKER );
-  }
-
-  private boolean originatesFromTomcatSessionAttributeAccess( Throwable throwable ) {
-    for ( StackTraceElement stackTraceElement : throwable.getStackTrace() ) {
-      if ( stackTraceElement.getClassName().startsWith( "org.apache.catalina.session.StandardSession" )
-        && "getAttribute".equals( stackTraceElement.getMethodName() ) ) {
-        return true;
-      }
-    }
-    return false;
   }
 }

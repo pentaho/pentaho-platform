@@ -54,46 +54,4 @@ public class SessionExpirationDetectorTest {
     assertTrue( detector.isSessionExpired( session ) );
   }
   //endregion
-
-  //region isCausedBySessionExpiration
-  @Test
-  public void shouldReturnFalseForNullThrowable() {
-    assertFalse( detector.isCausedBySessionExpiration( null ) );
-  }
-
-  @Test
-  public void shouldDetectSessionExpirationDeepInTheCauseChain() {
-    Throwable root = new IllegalStateException( "getAttribute: Session already invalidated" );
-    Throwable wrapped = new RuntimeException( "General Error", new IllegalArgumentException( "wrapper", root ) );
-
-    assertTrue( detector.isCausedBySessionExpiration( wrapped ) );
-  }
-
-  @Test
-  public void shouldReturnFalseForUnrelatedCauseChain() {
-    Throwable wrapped = new RuntimeException( "General Error", new IllegalStateException( "not related" ) );
-
-    assertFalse( detector.isCausedBySessionExpiration( wrapped ) );
-  }
-
-  @Test
-  public void shouldDetectLocalizedSessionExpirationFromTomcatStackTrace() {
-    Throwable expiredSession = new IllegalStateException( "getAttribute: Session déjà invalidée" );
-    expiredSession.setStackTrace( new StackTraceElement[] {
-      new StackTraceElement( "org.apache.catalina.session.StandardSession", "getAttribute",
-        "StandardSession.java", 876 )
-    } );
-
-    assertTrue( detector.isCausedBySessionExpiration( new RuntimeException( "General Error", expiredSession ) ) );
-  }
-
-  @Test
-  public void shouldNotLoopForeverOnCircularCauseChain() {
-    Throwable first = new RuntimeException( "first" );
-    Throwable second = new RuntimeException( "second", first );
-    first.initCause( second );
-
-    assertFalse( detector.isCausedBySessionExpiration( first ) );
-  }
-  //endregion
 }
