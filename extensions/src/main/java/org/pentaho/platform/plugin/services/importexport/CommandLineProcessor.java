@@ -33,6 +33,7 @@ import org.apache.commons.cli.Options;
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.glassfish.jersey.client.ClientConfig;
@@ -60,10 +61,8 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.Locale;
-import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -742,20 +741,11 @@ public class CommandLineProcessor {
    */
   @VisibleForTesting
   String describeThrowable( Throwable throwable ) {
-    StringBuilder description = new StringBuilder();
-    Set<Throwable> visited = Collections.newSetFromMap( new IdentityHashMap<>() );
-    Throwable current = throwable;
-    while ( current != null && visited.add( current ) ) {
-      if ( !description.isEmpty() ) {
-        description.append( " -> " );
-      }
-      description.append( current.getClass().getSimpleName() );
-      if ( StringUtils.isNotBlank( current.getMessage() ) ) {
-        description.append( ": " ).append( current.getMessage() );
-      }
-      current = current.getCause();
-    }
-    return description.toString();
+    return ExceptionUtils.getThrowableList( throwable ).stream()
+      .map( cause -> StringUtils.isNotBlank( cause.getMessage() )
+        ? cause.getClass().getSimpleName() + ": " + cause.getMessage()
+        : cause.getClass().getSimpleName() )
+      .collect( Collectors.joining( " -> " ) );
   }
 
   /**
