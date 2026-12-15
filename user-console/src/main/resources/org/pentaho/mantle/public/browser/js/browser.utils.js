@@ -234,18 +234,25 @@ define([
   };
 
   /**
-   * Shows the buttons that require the edit permission when the user has it, hides them otherwise, and updates the
-   * separators around them.
+   * Shows each button whose permission the user has, hides the others, and updates the separators around them.
+   * The edit action requires the edit permission (edit-permission in pentaho.xml); the other content-changing
+   * actions require the Create Content permission.
    *
-   * @param {Array<{id: string, requiresEdit?: boolean}>} buttons the buttons of a button type
-   * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
+   * @param {Array<{id: string, requiresEdit?: boolean, requiresCreate?: boolean}>} buttons the buttons of a button type
+   * @param {boolean} canEdit whether the user has the edit permission
+   * @param {boolean} canCreate whether the user has the Create Content permission
    */
-  BrowserUtils.applyEditPermission = function (buttons, hasEditPermission) {
-    $(buttons
-      .filter((button) => button.requiresEdit)
-      .map((button) => "#" + button.id)
-      .join(",")
-    ).toggle(hasEditPermission);
+  BrowserUtils.applyPermissions = function (buttons, canEdit, canCreate) {
+    var toggle = function (requires, allowed) {
+      $(buttons
+        .filter((button) => button[requires])
+        .map((button) => "#" + button.id)
+        .join(",")
+      ).toggle(allowed);
+    };
+
+    toggle("requiresEdit", canEdit);
+    toggle("requiresCreate", canCreate);
 
     BrowserUtils.updateSeparators();
   };

@@ -35,19 +35,19 @@ define([
         {id: "separator"},
         {
           id: "cutButton",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_cut'),
           handler: $.proxy(that.cutHandler, that)
         },
         {
           id: "copyButton",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_copy'),
           handler: $.proxy(that.copyHandler, that)
         },
         {
           id: "deleteButton",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_delete'),
           handler: $.proxy(that.deleteHandler, that)
         }
@@ -59,12 +59,13 @@ define([
     buttons: [],
 
     /**
-     * Applies a new value of the edit permission to the buttons already displayed.
+     * Applies new values of the permissions to the buttons already displayed.
      *
-     * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} canCreate whether the user has the Create Content permission
      */
-    canEdit: function (hasEditPermission) {
-      BrowserUtils.applyEditPermission(this.buttons, hasEditPermission);
+    applyPermissions: function (canEdit, canCreate) {
+      BrowserUtils.applyPermissions(this.buttons, canEdit, canCreate);
     },
 
     initEventHandlers: function () {

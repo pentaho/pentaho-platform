@@ -29,14 +29,14 @@ define([
       that.buttons = [
         {
           id: "restore",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_restore'),
           handler: $.proxy(that.restoreHandler, that)
         },
 
         {
           id: "permDel",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_permDelete'),
           handler: $.proxy(that.permDeleteHandler, that)
         }
@@ -48,12 +48,13 @@ define([
     buttons: [],
 
     /**
-     * Applies a new value of the edit permission to the buttons already displayed.
+     * Applies new values of the permissions to the buttons already displayed.
      *
-     * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} canCreate whether the user has the Create Content permission
      */
-    canEdit: function (hasEditPermission) {
-      BrowserUtils.applyEditPermission(this.buttons, hasEditPermission);
+    applyPermissions: function (canEdit, canCreate) {
+      BrowserUtils.applyPermissions(this.buttons, canEdit, canCreate);
     },
 
     initEventHandlers: function () {

@@ -28,33 +28,33 @@ define([
       that.buttons = [
         {
           id: "newFolderButton",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_newFolder'),
           handler: $.proxy(that.newFolderHandler, that)
         },
         {
           id: "deleteFolderButton",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_delete'),
           handler: $.proxy(that.deleteFolderHandler, that)
         },
         {
           id: "renameButton",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_rename'),
           handler: $.proxy(that.renameHandler, that)
         },
         {id: "separator"},
         {
           id: "pasteButton",
-          requiresEdit: true,
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_paste'),
           handler: $.proxy(that.pasteHandler, that)
         },
         {id: "separator"},
         {
           id: "uploadButton",
-          // requiresEdit: true, - not marked, as the visibility is also decided by canUpload (see canEdit and canPublish)
+          // requiresCreate: true, - not marked, as the visibility is also decided by canUpload (see applyPermissions and canPublish)
           text: this.i18n.prop('contextAction_upload'),
           handler: $.proxy(that.uploadHandler, that)
         },
@@ -78,15 +78,16 @@ define([
     buttons: [],
 
     /**
-     * Applies a new value of the edit permission to the buttons already displayed.
+     * Applies new values of the permissions to the buttons already displayed.
      *
-     * @param {boolean} hasEditPermission whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
+     * @param {boolean} canCreate whether the user has the Create Content permission
      */
-    canEdit: function (hasEditPermission) {
-      BrowserUtils.applyEditPermission(this.buttons, hasEditPermission);
+    applyPermissions: function (canEdit, canCreate) {
+      BrowserUtils.applyPermissions(this.buttons, canEdit, canCreate);
 
-      // Upload is also decided by its own check, which a granted edit permission must not override
-      this.updateUploadButton(hasEditPermission);
+      // Upload is also decided by its own check, which a granted Create Content permission must not override
+      this.updateUploadButton(canCreate);
     },
 
     uploadAllowed: true,
@@ -116,10 +117,10 @@ define([
       }
     },
 
-    canPublish: function (canPublish, hasEditPermission) {
+    canPublish: function (canPublish, canCreate) {
       this.uploadAllowed = canPublish;
 
-      this.updateUploadButton(hasEditPermission);
+      this.updateUploadButton(canCreate);
     },
 
     canDownload: function (canDownload) {
@@ -173,8 +174,8 @@ define([
       });
     },
 
-    updateUploadButton: function (hasEditPermission) {
-      $("#uploadButton").toggle(hasEditPermission && this.uploadAllowed);
+    updateUploadButton: function (canCreate) {
+      $("#uploadButton").toggle(canCreate && this.uploadAllowed);
       BrowserUtils.updateSeparators();
     },
 

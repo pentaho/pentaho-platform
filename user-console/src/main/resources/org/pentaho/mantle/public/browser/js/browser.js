@@ -126,6 +126,10 @@ define([
 
   FileBrowser.setCanCreate = function (value) {
     this.canCreate = value;
+
+    if (this.fileBrowserModel) {
+      this.fileBrowserModel.set("canCreate", value);
+    }
   }
 
   FileBrowser.setCanEdit = function (value) {
@@ -155,9 +159,9 @@ define([
         }
 
         var buttonsType = this.FileBrowserView.getLastClickButtonsType();
-        if (buttonsType && buttonsType.canEdit) {
+        if (buttonsType && buttonsType.applyPermissions) {
           // the buttons are already displayed by now, so a changed permission has to be applied to them
-          buttonsType.canEdit(canEdit);
+          buttonsType.applyPermissions(this.canEdit, this.canCreate);
         }
       }
     });
@@ -418,6 +422,11 @@ define([
       // They should be considered "folder categories" or something of the like. We have called them "provider roots" in the scope of this code.
       folderButtons.enableButtons(isRepositoryFolderPath);
 
+      // enableButtons shows every folder button again, so the permissions have to be applied after it
+      if (isRepositoryFolderPath && (!model.get("canEdit") || !model.get("canCreate"))) {
+        folderButtons.applyPermissions(model.get("canEdit"), model.get("canCreate"));
+      }
+
       // BACKLOG-23730: server+client side code uses centralized logic to check if user can download/upload
 
       //Ajax request to check if user can download
@@ -440,10 +449,10 @@ define([
           type: "GET",
           async: true,
           success: function (response) {
-            folderButtons.canPublish(response == "true", model.get("canEdit"));
+            folderButtons.canPublish(response == "true", model.get("canCreate"));
           },
           error: function (response) {
-            folderButtons.canPublish(false, model.get("canEdit"));
+            folderButtons.canPublish(false, model.get("canCreate"));
           }
         });
 
@@ -1070,8 +1079,8 @@ define([
       model.updateFolderButtons(folderClicked == undefined ? window.parent.HOME_FOLDER : folderClicked.attr("path"));
 
       // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
-      if (!model.get("canEdit") && buttonsType.canEdit) {
-        buttonsType.canEdit(false);
+      if ((!model.get("canEdit") || !model.get("canCreate")) && buttonsType.applyPermissions) {
+        buttonsType.applyPermissions(model.get("canEdit"), model.get("canCreate"));
       }
     },
 
@@ -1135,8 +1144,8 @@ define([
       }
 
       // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
-      if (!model.get("canEdit") && buttonsType.canEdit) {
-        buttonsType.canEdit(false);
+      if ((!model.get("canEdit") || !model.get("canCreate")) && buttonsType.applyPermissions) {
+        buttonsType.applyPermissions(model.get("canEdit"), model.get("canCreate"));
       }
     },
 
