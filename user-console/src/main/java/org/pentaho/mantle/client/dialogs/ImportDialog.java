@@ -120,7 +120,7 @@ public class ImportDialog extends PromptDialogBox {
         cancelButton.setEnabled( true );
         ImportDialog.this.hide();
         String result = sce.getResults();
-        if ( result.length() > 5 ) {
+        if ( result != null && result.length() > 5 ) {
           HTML messageTextBox = null;
           if ( result.contains( "INVALID_MIME_TYPE" )  ) {
             MessageDialogBox dialogBox = new MessageDialogBox(
@@ -136,7 +136,7 @@ public class ImportDialog extends PromptDialogBox {
                     true,
                     Messages.getString( "ok" ) );
             messageDialogBox.center();
-          } else {
+          } else if ( new ImportLog( result ).hasMessages() ) {
             logWindow( result, Messages.getString( "importLogWindowTitle" ) );
           }
         }
