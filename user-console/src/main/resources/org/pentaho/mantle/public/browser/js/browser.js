@@ -141,30 +141,60 @@ define([
   }
 
   /**
-   * Fetches the edit permission again, as it may have changed since the browser was initialized, and applies it.
+   * Fetches a permission again, as it may have changed since the browser was initialized, and applies it to the buttons
+   * already displayed when it changed.
+   *
+   * @param {string} url the endpoint that tells whether the user has the permission
+   * @param {function(boolean)} setter stores the new value
+   * @param {function(): boolean} current reads the stored value
    */
-  FileBrowser.checkCanEdit = function () {
+  var refreshPermission = function (url, setter, current) {
     $.ajax({
-      url: CONTEXT_PATH + "api/repo/files/canEdit",
+      url: CONTEXT_PATH + url,
       type: "GET",
       async: true,
       cache: false,
       success: (response) => {
-        var canEdit = response === "true";
-        var changed = this.canEdit !== canEdit;
-        this.setCanEdit(canEdit);
+        var value = response === "true";
+        var changed = current() !== value;
+        setter(value);
 
-        if (!changed || this.FileBrowserView == null) {
+        if (!changed || FileBrowser.FileBrowserView == null) {
           return;
         }
 
-        var buttonsType = this.FileBrowserView.getLastClickButtonsType();
+        var buttonsType = FileBrowser.FileBrowserView.getLastClickButtonsType();
         if (buttonsType && buttonsType.applyPermissions) {
-          // the buttons are already displayed by now, so a changed permission has to be applied to them
-          buttonsType.applyPermissions(this.canEdit, this.canCreate);
+          buttonsType.applyPermissions(FileBrowser.canEdit, FileBrowser.canCreate);
         }
       }
     });
+  };
+
+  /**
+   * Fetches the edit permission again and applies it.
+   */
+  FileBrowser.checkCanEdit = function () {
+    refreshPermission("api/repo/files/canEdit", (value) => FileBrowser.setCanEdit(value), () => FileBrowser.canEdit);
+  };
+
+  /**
+   * Fetches the Create Content permission again and applies it.
+   */
+  FileBrowser.checkCanCreate = function () {
+    refreshPermission(
+      "api/authorization/action/isauthorized?authAction=org.pentaho.repository.create",
+      (value) => FileBrowser.setCanCreate(value),
+      () => FileBrowser.canCreate
+    );
+  };
+
+  /**
+   * Fetches both permissions again and applies them.
+   */
+  FileBrowser.checkPermissions = function () {
+    FileBrowser.checkCanEdit();
+    FileBrowser.checkCanCreate();
   };
 
   FileBrowser.updateShowDescriptions = function (value) {
@@ -404,7 +434,7 @@ define([
       var folderPath = clickedFolder.obj.attr("path");
       if (folderPath == ".trash") {
         this.updateTrashLastClick();
-        FileBrowser.checkCanEdit();
+        FileBrowser.checkPermissions();
       }
       this.set("clickedFolder", clickedFolder);
       this.updateFolderButtons(folderPath);
@@ -474,7 +504,7 @@ define([
           }
         });
 
-        FileBrowser.checkCanEdit();
+        FileBrowser.checkPermissions();
       } //else {
         // This is a VFS Connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -530,7 +560,7 @@ define([
           }
         });
 
-        FileBrowser.checkCanEdit();
+        FileBrowser.checkPermissions();
       } //else {
         // this is a VFS connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -2167,6 +2197,8 @@ define([
     setCanCreate: FileBrowser.setCanCreate,
     setCanEdit: FileBrowser.setCanEdit,
     checkCanEdit: FileBrowser.checkCanEdit,
+    checkCanCreate: FileBrowser.checkCanCreate,
+    checkPermissions: FileBrowser.checkPermissions,
     updateShowDescriptions: FileBrowser.updateShowDescriptions,
     update: FileBrowser.update,
     updateData: FileBrowser.updateData,
