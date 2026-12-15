@@ -199,6 +199,12 @@ public class CommandLineProcessorTest extends Assert {
     String console = CONSOLE_BUFFER.toString();
     assertTrue( console.contains( "the HTTP session expired" ) );
     assertTrue( console.contains( "did not complete successfully" ) );
+    assertEquals( serverErrorMessage( "CommandLineProcessor.ERROR_0012_SERVER_ERROR" ),
+      CommandLineProcessor.getErrorMessage() );
+  }
+
+  private static String serverErrorMessage( String key ) {
+    return Messages.getInstance().getErrorString( key, "restore" );
   }
 
   @Test
@@ -227,6 +233,9 @@ public class CommandLineProcessorTest extends Assert {
     assertFalse( console.contains( "HTTP Status 500" ) );
     assertFalse( console.contains( "The server reported the following error" ) );
     assertTrue( console.contains( "The server did not report a reason" ) );
+    // The stored error message must not announce a server explanation that was not provided.
+    assertEquals( serverErrorMessage( "CommandLineProcessor.ERROR_0014_SERVER_ERROR_NO_DETAIL" ),
+      CommandLineProcessor.getErrorMessage() );
   }
 
   @Test
@@ -239,6 +248,8 @@ public class CommandLineProcessorTest extends Assert {
     commandLineProcessor.logResponseMessage( null, "/tmp/backup.zip", response, RequestType.RESTORE );
 
     assertTrue( CONSOLE_BUFFER.toString().contains( "The server did not report a reason" ) );
+    assertEquals( serverErrorMessage( "CommandLineProcessor.ERROR_0014_SERVER_ERROR_NO_DETAIL" ),
+      CommandLineProcessor.getErrorMessage() );
   }
 
   @Test
