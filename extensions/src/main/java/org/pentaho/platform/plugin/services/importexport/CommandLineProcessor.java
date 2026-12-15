@@ -777,9 +777,12 @@ public class CommandLineProcessor {
     if ( serverError && !detailAppended ) {
       // ERROR_0012_SERVER_ERROR announces an explanation that is not there; use the variant that does not. This is
       // only reached when nothing usable was appended above, so datasource import details are never discarded.
+      // The stored error message must report the same diagnosis as the console and the log file.
+      String noDetailMessage = Messages.getInstance().getErrorString(
+        "CommandLineProcessor.ERROR_0014_SERVER_ERROR_NO_DETAIL", requestType.toString().toLowerCase( Locale.ROOT ) );
+      setErrorMessage( noDetailMessage );
       message.setLength( 0 );
-      message.append( Messages.getInstance().getErrorString(
-        "CommandLineProcessor.ERROR_0014_SERVER_ERROR_NO_DETAIL", requestType.toString().toLowerCase( Locale.ROOT ) ) );
+      message.append( noDetailMessage );
     }
     System.out.println( message );
     if ( StringUtils.isNotBlank( logFile ) ) {
