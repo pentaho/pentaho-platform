@@ -155,31 +155,38 @@ define([
   };
 
   /**
-   * Fetches the permissions again, as they may have changed since the browser was initialized, and applies them to the
-   * buttons already displayed when any changed.
+   * Fetches the permissions again, as they may have changed since the browser was initialized. Once all the checks are
+   * done, the new values are stored and applied in one go to the buttons already displayed, if any changed. A check
+   * that fails keeps the current value of its permission.
+   *
+   * @returns {Promise<void>} resolved after the permissions were updated
    */
   var checkPermissions = function () {
-    Object.keys(PERMISSIONS).forEach((key) => {
-      $.ajax({
-        url: CONTEXT_PATH + PERMISSIONS[key].url,
-        type: "GET",
-        async: true,
-        cache: false,
-        success: (response) => {
-          var value = response === "true";
-          var changed = FileBrowser[key] !== value;
-          setPermission(key, value);
+    var keys = Object.keys(PERMISSIONS);
 
-          if (!changed || FileBrowser.FileBrowserView == null) {
-            return;
-          }
+    var checks = keys.map((key) => Promise.resolve($.ajax({
+      url: CONTEXT_PATH + PERMISSIONS[key].url,
+      type: "GET",
+      async: true,
+      cache: false
+    })).then((response) => response === "true", () => FileBrowser[key]));
 
-          var buttonsType = FileBrowser.FileBrowserView.getLastClickButtonsType();
-          if (buttonsType && buttonsType.applyPermissions) {
-            buttonsType.applyPermissions(FileBrowser.fileBrowserModel.getPermissionsValues());
-          }
-        }
+    return Promise.all(checks).then((values) => {
+      var changed = false;
+
+      keys.forEach((key, index) => {
+        changed = changed || FileBrowser[key] !== values[index];
+        setPermission(key, values[index]);
       });
+
+      if (!changed || FileBrowser.FileBrowserView == null) {
+        return;
+      }
+
+      var buttonsType = FileBrowser.FileBrowserView.getLastClickButtonsType();
+      if (buttonsType && buttonsType.applyPermissions) {
+        buttonsType.applyPermissions(FileBrowser.fileBrowserModel.getPermissionsValues());
+      }
     });
   };
 
