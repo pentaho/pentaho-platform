@@ -161,32 +161,44 @@ define([
    *
    * @returns {Promise<void>} resolved after the permissions were updated
    */
-  var checkPermissions = function () {
+  FileBrowser.checkPermissions = function () {
     var keys = Object.keys(PERMISSIONS);
+    
+    var onSuccess = (response) => response === "true";
+    var onError = (key) => FileBrowser[key];
 
     var checks = keys.map((key) => Promise.resolve($.ajax({
       url: CONTEXT_PATH + PERMISSIONS[key].url,
       type: "GET",
       async: true,
       cache: false
-    })).then((response) => response === "true", () => FileBrowser[key]));
+    })).then(onSuccess, () => onError(key)));
 
     return Promise.all(checks).then((values) => {
       var changed = false;
 
       keys.forEach((key, index) => {
-        changed = changed || FileBrowser[key] !== values[index];
-        setPermission(key, values[index]);
+        var originalValue = FileBrowser[key];
+        var value = values[index];
+
+        if (value !== originalValue) {
+          changed = true;
+          setPermission(key, value);
+        }
       });
 
-      if (!changed || FileBrowser.FileBrowserView == null) {
+      var view = FileBrowser.FileBrowserFileListView;
+      if (!changed || view == null) {
         return;
       }
 
-      var buttonsType = FileBrowser.FileBrowserView.getLastClickButtonsType();
-      if (buttonsType && buttonsType.applyPermissions) {
-        buttonsType.applyPermissions(FileBrowser.fileBrowserModel.getPermissionsValues());
+      var buttonsType = view.getLastClickButtonsType();
+      if (buttonsType == null || !buttonsType.applyPermissions) {
+        return;
       }
+      
+      var permissions = FileBrowser.fileBrowserModel.getPermissionsValues();
+      buttonsType.applyPermissions(permissions);
     });
   };
 
@@ -427,7 +439,7 @@ define([
       var folderPath = clickedFolder.obj.attr("path");
       if (folderPath == ".trash") {
         this.updateTrashLastClick();
-        checkPermissions();
+        FileBrowser.checkPermissions();
       }
       this.set("clickedFolder", clickedFolder);
       this.updateFolderButtons(folderPath);
@@ -498,7 +510,7 @@ define([
           }
         });
 
-        checkPermissions();
+        FileBrowser.checkPermissions();
       } //else {
         // This is a VFS Connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -554,7 +566,7 @@ define([
           }
         });
 
-        checkPermissions();
+        FileBrowser.checkPermissions();
       } //else {
         // this is a VFS connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -2199,6 +2211,7 @@ define([
     setCanRead: FileBrowser.setCanRead,
     setCanCreate: FileBrowser.setCanCreate,
     setCanEdit: FileBrowser.setCanEdit,
+    checkPermissions: FileBrowser.checkPermissions,
     updateShowDescriptions: FileBrowser.updateShowDescriptions,
     update: FileBrowser.update,
     updateData: FileBrowser.updateData,
