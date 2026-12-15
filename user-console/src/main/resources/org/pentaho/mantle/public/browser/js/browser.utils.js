@@ -238,21 +238,18 @@ define([
    * The edit action requires the edit permission (edit-permission in pentaho.xml); the other content-changing
    * actions require the Create Content permission.
    *
-   * @param {Array<{id: string, requiresEdit?: boolean, requiresCreate?: boolean}>} buttons the buttons of a button type
-   * @param {boolean} canEdit whether the user has the edit permission
-   * @param {boolean} canCreate whether the user has the Create Content permission
+   * @param {Array<{id: string, requires<Permission>?: boolean}>} buttons the buttons of a button type
+   * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. Edit, Create)
    */
-  BrowserUtils.applyPermissions = function (buttons, canEdit, canCreate) {
-    var toggle = function (requires, allowed) {
+  BrowserUtils.applyPermissions = function (buttons, permissions) {
+    Object.keys(permissions).forEach((name) => {
+      var flag = "requires" + name;
       $(buttons
-        .filter((button) => button[requires])
+        .filter((button) => button[flag])
         .map((button) => "#" + button.id)
         .join(",")
-      ).toggle(allowed);
-    };
-
-    toggle("requiresEdit", canEdit);
-    toggle("requiresCreate", canCreate);
+      ).toggle(permissions[name]);
+    });
 
     BrowserUtils.updateSeparators();
   };

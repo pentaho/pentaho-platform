@@ -116,14 +116,13 @@ define([
     /**
      * Applies new values of the permissions to the buttons already displayed.
      *
-     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
-     * @param {boolean} canCreate whether the user has the Create Content permission
+     * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. Edit, Create)
      */
-    applyPermissions: function (canEdit, canCreate) {
-      BrowserUtils.applyPermissions(this.buttons, canEdit, canCreate);
+    applyPermissions: function (permissions) {
+      BrowserUtils.applyPermissions(this.buttons, permissions);
 
       if (this.selectedPath) {
-        this.updateEditButton(this.selectedPath, canEdit);
+        this.updateEditButton(this.selectedPath, permissions.Edit);
       }
     },
 

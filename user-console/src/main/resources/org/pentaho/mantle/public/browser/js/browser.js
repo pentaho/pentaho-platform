@@ -141,60 +141,52 @@ define([
   }
 
   /**
-   * Fetches a permission again, as it may have changed since the browser was initialized, and applies it to the buttons
-   * already displayed when it changed.
-   *
-   * @param {string} url the endpoint that tells whether the user has the permission
-   * @param {function(boolean)} setter stores the new value
-   * @param {function(): boolean} current reads the stored value
+   * The permissions that decide which buttons are shown. Buttons declare the ones they need with a
+   * <code>requires&lt;Name&gt;</code> flag (e.g. <code>requiresEdit</code>). To add a permission, add it here, and
+   * set the flag in the buttons that depend on it.
    */
-  var refreshPermission = function (url, setter, current) {
-    $.ajax({
-      url: CONTEXT_PATH + url,
-      type: "GET",
-      async: true,
-      cache: false,
-      success: (response) => {
-        var value = response === "true";
-        var changed = current() !== value;
-        setter(value);
+  var PERMISSIONS = {
+    Edit: {
+      url: "api/repo/files/canEdit"
+    },
+    Create: {
+      url: "api/authorization/action/isauthorized?authAction=org.pentaho.repository.create"
+    }
+  };
 
-        if (!changed || FileBrowser.FileBrowserView == null) {
-          return;
-        }
+  var getPermissions = function (get) {
+    var permissions = {};
+    Object.keys(PERMISSIONS).forEach((name) => permissions[name] = get("can" + name));
+    return permissions;
+  };
 
-        var buttonsType = FileBrowser.FileBrowserView.getLastClickButtonsType();
-        if (buttonsType && buttonsType.applyPermissions) {
-          buttonsType.applyPermissions(FileBrowser.canEdit, FileBrowser.canCreate);
+  /**
+   * Fetches the permissions again, as they may have changed since the browser was initialized, and applies them to the
+   * buttons already displayed when any changed.
+   */
+  var checkPermissions = function () {
+    Object.keys(PERMISSIONS).forEach((name) => {
+      $.ajax({
+        url: CONTEXT_PATH + PERMISSIONS[name].url,
+        type: "GET",
+        async: true,
+        cache: false,
+        success: (response) => {
+          var value = response === "true";
+          var changed = FileBrowser["can" + name] !== value;
+          FileBrowser["setCan" + name](value);
+
+          if (!changed || FileBrowser.FileBrowserView == null) {
+            return;
+          }
+
+          var buttonsType = FileBrowser.FileBrowserView.getLastClickButtonsType();
+          if (buttonsType && buttonsType.applyPermissions) {
+            buttonsType.applyPermissions(getPermissions((key) => FileBrowser[key]));
+          }
         }
-      }
+      });
     });
-  };
-
-  /**
-   * Fetches the edit permission again and applies it.
-   */
-  FileBrowser.checkCanEdit = function () {
-    refreshPermission("api/repo/files/canEdit", (value) => FileBrowser.setCanEdit(value), () => FileBrowser.canEdit);
-  };
-
-  /**
-   * Fetches the Create Content permission again and applies it.
-   */
-  FileBrowser.checkCanCreate = function () {
-    refreshPermission(
-      "api/authorization/action/isauthorized?authAction=org.pentaho.repository.create",
-      (value) => FileBrowser.setCanCreate(value),
-      () => FileBrowser.canCreate
-    );
-  };
-
-  /**
-   * Fetches both permissions again and applies them.
-   */
-  FileBrowser.checkPermissions = function () {
-    FileBrowser.checkCanEdit();
-    FileBrowser.checkCanCreate();
   };
 
   FileBrowser.updateShowDescriptions = function (value) {
@@ -434,7 +426,7 @@ define([
       var folderPath = clickedFolder.obj.attr("path");
       if (folderPath == ".trash") {
         this.updateTrashLastClick();
-        FileBrowser.checkPermissions();
+        checkPermissions();
       }
       this.set("clickedFolder", clickedFolder);
       this.updateFolderButtons(folderPath);
@@ -454,7 +446,7 @@ define([
 
       // enableButtons shows every folder button again, so the permissions have to be applied after it
       if (isRepositoryFolderPath && (!model.get("canEdit") || !model.get("canCreate"))) {
-        folderButtons.applyPermissions(model.get("canEdit"), model.get("canCreate"));
+        folderButtons.applyPermissions(getPermissions((key) => model.get(key)));
       }
 
       // BACKLOG-23730: server+client side code uses centralized logic to check if user can download/upload
@@ -504,7 +496,7 @@ define([
           }
         });
 
-        FileBrowser.checkPermissions();
+        checkPermissions();
       } //else {
         // This is a VFS Connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -560,7 +552,7 @@ define([
           }
         });
 
-        FileBrowser.checkPermissions();
+        checkPermissions();
       } //else {
         // this is a VFS connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -1109,8 +1101,9 @@ define([
       model.updateFolderButtons(folderClicked == undefined ? window.parent.HOME_FOLDER : folderClicked.attr("path"));
 
       // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
-      if ((!model.get("canEdit") || !model.get("canCreate")) && buttonsType.applyPermissions) {
-        buttonsType.applyPermissions(model.get("canEdit"), model.get("canCreate"));
+      var permissions = getPermissions((key) => model.get(key));
+      if (buttonsType.applyPermissions && Object.values(permissions).some((allowed) => !allowed)) {
+        buttonsType.applyPermissions(permissions);
       }
     },
 
@@ -1174,8 +1167,9 @@ define([
       }
 
       // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
-      if ((!model.get("canEdit") || !model.get("canCreate")) && buttonsType.applyPermissions) {
-        buttonsType.applyPermissions(model.get("canEdit"), model.get("canCreate"));
+      var permissions = getPermissions((key) => model.get(key));
+      if (buttonsType.applyPermissions && Object.values(permissions).some((allowed) => !allowed)) {
+        buttonsType.applyPermissions(permissions);
       }
     },
 
@@ -2196,9 +2190,6 @@ define([
     setCanRead: FileBrowser.setCanRead,
     setCanCreate: FileBrowser.setCanCreate,
     setCanEdit: FileBrowser.setCanEdit,
-    checkCanEdit: FileBrowser.checkCanEdit,
-    checkCanCreate: FileBrowser.checkCanCreate,
-    checkPermissions: FileBrowser.checkPermissions,
     updateShowDescriptions: FileBrowser.updateShowDescriptions,
     update: FileBrowser.update,
     updateData: FileBrowser.updateData,

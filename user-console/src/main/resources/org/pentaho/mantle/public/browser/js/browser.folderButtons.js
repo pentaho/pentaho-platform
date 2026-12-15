@@ -80,14 +80,13 @@ define([
     /**
      * Applies new values of the permissions to the buttons already displayed.
      *
-     * @param {boolean} canEdit whether the user has the edit permission (edit-permission in pentaho.xml)
-     * @param {boolean} canCreate whether the user has the Create Content permission
+     * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. Edit, Create)
      */
-    applyPermissions: function (canEdit, canCreate) {
-      BrowserUtils.applyPermissions(this.buttons, canEdit, canCreate);
+    applyPermissions: function (permissions) {
+      BrowserUtils.applyPermissions(this.buttons, permissions);
 
       // Upload is also decided by its own check, which a granted Create Content permission must not override
-      this.updateUploadButton(canCreate);
+      this.updateUploadButton(permissions.Create);
     },
 
     uploadAllowed: true,
