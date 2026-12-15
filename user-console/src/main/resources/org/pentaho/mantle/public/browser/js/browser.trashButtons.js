@@ -43,7 +43,7 @@ define([
     /**
      * Applies new values of the permissions to the buttons already displayed.
      *
-     * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. Edit, Create)
+     * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. canEdit, canCreate)
      */
     applyPermissions: function (permissions) {
       BrowserUtils.applyPermissions(this.buttons, permissions);

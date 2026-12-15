@@ -124,40 +124,34 @@ define([
     this.canRead = value;
   }
 
-  FileBrowser.setCanCreate = function (value) {
-    this.canCreate = value;
+  var setPermission = function (key, value) {
+    FileBrowser[key] = value;
 
-    if (this.fileBrowserModel) {
-      this.fileBrowserModel.set("canCreate", value);
-    }
-  }
-
-  FileBrowser.setCanEdit = function (value) {
-    this.canEdit = value;
-    
-    if (this.fileBrowserModel) {
-      this.fileBrowserModel.set("canEdit", value);
-    }
-  }
-
-  /**
-   * The permissions that decide which buttons are shown. Buttons declare the ones they need with a
-   * <code>requires&lt;Name&gt;</code> flag (e.g. <code>requiresEdit</code>). To add a permission, add it here, and
-   * set the flag in the buttons that depend on it.
-   */
-  var PERMISSIONS = {
-    Edit: {
-      url: "api/repo/files/canEdit"
-    },
-    Create: {
-      url: "api/authorization/action/isauthorized?authAction=org.pentaho.repository.create"
+    if (FileBrowser.fileBrowserModel) {
+      FileBrowser.fileBrowserModel.set(key, value);
     }
   };
 
-  var getPermissions = function (get) {
-    var permissions = {};
-    Object.keys(PERMISSIONS).forEach((name) => permissions[name] = get("can" + name));
-    return permissions;
+  FileBrowser.setCanCreate = function (value) {
+    setPermission("canCreate", value);
+  }
+
+  FileBrowser.setCanEdit = function (value) {
+    setPermission("canEdit", value);
+  }
+
+  /**
+   * The permissions that decide which buttons are shown, by the name of the model attribute. Buttons declare the ones
+   * they need with a <code>requires&lt;Permission&gt;</code> flag (e.g. <code>requiresEdit</code> for
+   * <code>canEdit</code>). To add a permission, add it here, and set the flag in the buttons that depend on it.
+   */
+  var PERMISSIONS = {
+    canEdit: {
+      url: "api/repo/files/canEdit"
+    },
+    canCreate: {
+      url: "api/authorization/action/isauthorized?authAction=org.pentaho.repository.create"
+    }
   };
 
   /**
@@ -165,16 +159,16 @@ define([
    * buttons already displayed when any changed.
    */
   var checkPermissions = function () {
-    Object.keys(PERMISSIONS).forEach((name) => {
+    Object.keys(PERMISSIONS).forEach((key) => {
       $.ajax({
-        url: CONTEXT_PATH + PERMISSIONS[name].url,
+        url: CONTEXT_PATH + PERMISSIONS[key].url,
         type: "GET",
         async: true,
         cache: false,
         success: (response) => {
           var value = response === "true";
-          var changed = FileBrowser["can" + name] !== value;
-          FileBrowser["setCan" + name](value);
+          var changed = FileBrowser[key] !== value;
+          setPermission(key, value);
 
           if (!changed || FileBrowser.FileBrowserView == null) {
             return;
@@ -182,7 +176,7 @@ define([
 
           var buttonsType = FileBrowser.FileBrowserView.getLastClickButtonsType();
           if (buttonsType && buttonsType.applyPermissions) {
-            buttonsType.applyPermissions(getPermissions((key) => FileBrowser[key]));
+            buttonsType.applyPermissions(FileBrowser.fileBrowserModel.getPermissionsValues());
           }
         }
       });
@@ -445,8 +439,9 @@ define([
       folderButtons.enableButtons(isRepositoryFolderPath);
 
       // enableButtons shows every folder button again, so the permissions have to be applied after it
-      if (isRepositoryFolderPath && (!model.get("canEdit") || !model.get("canCreate"))) {
-        folderButtons.applyPermissions(getPermissions((key) => model.get(key)));
+      var permissions = model.getPermissionsValues();
+      if (isRepositoryFolderPath && Object.values(permissions).some((allowed) => !allowed)) {
+        folderButtons.applyPermissions(permissions);
       }
 
       // BACKLOG-23730: server+client side code uses centralized logic to check if user can download/upload
@@ -573,6 +568,13 @@ define([
 
     updateTrashItemLastClick: function () {
       this.set("lastClick", "trashItem");
+    },
+
+    /**
+     * @returns {Object<string, boolean>} whether the user has each permission, by name (e.g. canEdit, canCreate)
+     */
+    getPermissionsValues: function () {
+      return Object.fromEntries(Object.keys(PERMISSIONS).map((key) => [key, this.get(key)]));
     },
 
     getLastClick: function () {
@@ -1101,7 +1103,7 @@ define([
       model.updateFolderButtons(folderClicked == undefined ? window.parent.HOME_FOLDER : folderClicked.attr("path"));
 
       // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
-      var permissions = getPermissions((key) => model.get(key));
+      var permissions = model.getPermissionsValues();
       if (buttonsType.applyPermissions && Object.values(permissions).some((allowed) => !allowed)) {
         buttonsType.applyPermissions(permissions);
       }
@@ -1167,7 +1169,7 @@ define([
       }
 
       // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
-      var permissions = getPermissions((key) => model.get(key));
+      var permissions = model.getPermissionsValues();
       if (buttonsType.applyPermissions && Object.values(permissions).some((allowed) => !allowed)) {
         buttonsType.applyPermissions(permissions);
       }

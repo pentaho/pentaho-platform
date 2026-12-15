@@ -239,16 +239,16 @@ define([
    * actions require the Create Content permission.
    *
    * @param {Array<{id: string, requires<Permission>?: boolean}>} buttons the buttons of a button type
-   * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. Edit, Create)
+   * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. canEdit, canCreate)
    */
   BrowserUtils.applyPermissions = function (buttons, permissions) {
-    Object.keys(permissions).forEach((name) => {
-      var flag = "requires" + name;
+    Object.keys(permissions).forEach((key) => {
+      var flag = "requires" + key.replace(/^can/, "");
       $(buttons
         .filter((button) => button[flag])
         .map((button) => "#" + button.id)
         .join(",")
-      ).toggle(permissions[name]);
+      ).toggle(permissions[key]);
     });
 
     BrowserUtils.updateSeparators();
