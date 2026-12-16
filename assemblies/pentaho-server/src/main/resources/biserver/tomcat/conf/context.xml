@@ -24,7 +24,13 @@
     <WatchedResource>WEB-INF/web.xml</WatchedResource>
 	
     <!-- Uncomment this to disable session persistence across Tomcat restarts -->
-    
     <Manager pathname="" />
-    
+
+    <!--
+      Enforce the strict SameSite cookie policy by default.
+      Comment if this causes problems when using old style iframes to embed
+      the application.
+    -->
+    <CookieProcessor sameSiteCookies="strict" />
+
 </Context>
