@@ -89,6 +89,7 @@ define([
   FileBrowser.canPublish = false;
   FileBrowser.canRead = false;
   FileBrowser.canCreate = false;
+  FileBrowser.canEdit = false;
 
   /**
    * Encode a path that has the slashes converted to colons
@@ -122,9 +123,83 @@ define([
     this.canRead = value;
   }
 
+  var setPermission = function (key, value) {
+    FileBrowser[key] = value;
+
+    if (FileBrowser.fileBrowserModel) {
+      FileBrowser.fileBrowserModel.set(key, value);
+    }
+  };
+
   FileBrowser.setCanCreate = function (value) {
-    this.canCreate = value;
+    setPermission("canCreate", value);
   }
+
+  FileBrowser.setCanEdit = function (value) {
+    setPermission("canEdit", value);
+  }
+
+  /**
+   * The permissions that decide which buttons are shown, by the name of the model attribute. Buttons declare the ones
+   * they need with a <code>requires&lt;Permission&gt;</code> flag (e.g. <code>requiresEdit</code> for
+   * <code>canEdit</code>). To add a permission, add it here, and set the flag in the buttons that depend on it.
+   */
+  var PERMISSIONS = {
+    canEdit: {
+      url: "api/repo/files/canEdit"
+    },
+    canCreate: {
+      url: "api/authorization/action/isauthorized?authAction=org.pentaho.repository.create"
+    }
+  };
+
+  /**
+   * Fetches the permissions again, as they may have changed since the browser was initialized. Once all the checks are
+   * done, the new values are stored and applied in one go to the buttons already displayed, if any changed. A check
+   * that fails keeps the current value of its permission.
+   *
+   * @returns {Promise<void>} resolved after the permissions were updated
+   */
+  FileBrowser.checkPermissions = function () {
+    var keys = Object.keys(PERMISSIONS);
+    
+    var onSuccess = (response) => response === "true";
+    var onError = (key) => FileBrowser[key];
+
+    var checks = keys.map((key) => Promise.resolve($.ajax({
+      url: CONTEXT_PATH + PERMISSIONS[key].url,
+      type: "GET",
+      async: true,
+      cache: false
+    })).then(onSuccess, () => onError(key)));
+
+    return Promise.all(checks).then((values) => {
+      var changed = false;
+
+      keys.forEach((key, index) => {
+        var originalValue = FileBrowser[key];
+        var value = values[index];
+
+        if (value !== originalValue) {
+          changed = true;
+          setPermission(key, value);
+        }
+      });
+
+      var view = FileBrowser.FileBrowserFileListView;
+      if (!changed || view == null) {
+        return;
+      }
+
+      var buttonsType = view.getLastClickButtonsType();
+      if (buttonsType == null || !buttonsType.applyPermissions) {
+        return;
+      }
+      
+      var permissions = FileBrowser.fileBrowserModel.getPermissionsValues();
+      buttonsType.applyPermissions(permissions);
+    });
+  };
 
   FileBrowser.updateShowDescriptions = function (value) {
     this.setShowDescriptions(value);
@@ -200,6 +275,7 @@ define([
     if ( _showDescriptions == undefined ) {
       _showDescriptions = myself.showDescriptions;
     }
+
     myself.fileBrowserModel = new FileBrowserModel({
       spinConfig: spin,
       openFileHandler: myself.openFileHandler,
@@ -209,6 +285,7 @@ define([
       canPublish: myself.canPublish,
       canRead: myself.canRead,
       canCreate: myself.canCreate,
+      canEdit: myself.canEdit,
       startFolder: initialPath,
       clickedFolder: _clikedFolder,
       clickedFile: _clickedFile,
@@ -361,6 +438,7 @@ define([
       var folderPath = clickedFolder.obj.attr("path");
       if (folderPath == ".trash") {
         this.updateTrashLastClick();
+        FileBrowser.checkPermissions();
       }
       this.set("clickedFolder", clickedFolder);
       this.updateFolderButtons(folderPath);
@@ -377,6 +455,12 @@ define([
       // "Repository" and "VFS Connections" are technically folders in the tree, but shouldn't be considered regular "folders" from a user perspective.
       // They should be considered "folder categories" or something of the like. We have called them "provider roots" in the scope of this code.
       folderButtons.enableButtons(isRepositoryFolderPath);
+
+      // enableButtons shows every folder button again, so the permissions have to be applied after it
+      var permissions = model.getPermissionsValues();
+      if (isRepositoryFolderPath && Object.values(permissions).some((allowed) => !allowed)) {
+        folderButtons.applyPermissions(permissions);
+      }
 
       // BACKLOG-23730: server+client side code uses centralized logic to check if user can download/upload
 
@@ -424,6 +508,8 @@ define([
             folderButtons.updateFolderPermissionButtons(false, model.get('browserUtils').multiSelectItems, false);
           }
         });
+
+        FileBrowser.checkPermissions();
       } //else {
         // This is a VFS Connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -455,7 +541,7 @@ define([
 
         if (!didClickTrash) {
           // BISERVER-9127 - Provide the selected path to the FileButtons object
-          fileButtons.onFileSelect(clickedFile.obj.attr("path"));
+          fileButtons.onFileSelect(clickedFile.obj.attr("path"), this.get("canEdit"));
         }
 
         fileButtons.canDownload(this.get("canDownload"));
@@ -478,6 +564,8 @@ define([
             fileButtons.updateFilePermissionButtons(false);
           }
         });
+
+        FileBrowser.checkPermissions();
       } //else {
         // this is a VFS connection path
         //TODO BACKLOG-40086: refactor when we've implemented permissions for vfs connections folders/files
@@ -498,6 +586,13 @@ define([
 
     updateTrashItemLastClick: function () {
       this.set("lastClick", "trashItem");
+    },
+
+    /**
+     * @returns {Object<string, boolean>} whether the user has each permission, by name (e.g. canEdit, canCreate)
+     */
+    getPermissionsValues: function () {
+      return Object.fromEntries(Object.keys(PERMISSIONS).map((key) => [key, this.get(key)]));
     },
 
     getLastClick: function () {
@@ -948,29 +1043,36 @@ define([
       $folderBrowserContainer.prepend($(templates.fileBrowserHeader(obj)));
     },
 
-    updateButtons: function () {
-      var $el = $(this.el),
-          $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
+    getLastClickButtonsType: function() {
+      var lastClick = this.model.getLastClick();
 
-      $buttonsContainer.empty();
-      var lastClick = this.model.getLastClick(),
-          folderClicked = this.model.getFolderClicked(),
-          fileClicked = this.model.getFileClicked();
-      var buttonsType;
-      if (lastClick == "file") {
-        buttonsType = this.model.defaults.fileButtons;
-      } else if (lastClick == "folder") {
-        //convert path/title to arrays
-        buttonsType = this.model.defaults.folderButtons;
-      } else if (lastClick == "trash") {
-        buttonsType = this.model.defaults.trashButtons;
-      } else if (lastClick == "trashItem") {
-        buttonsType = this.model.defaults.trashItemButtons;
+      switch (lastClick) {
+        case "file":
+          return this.model.defaults.fileButtons;
+        case "folder":
+          return this.model.defaults.folderButtons;
+        case "trash":
+          return this.model.defaults.trashButtons;
+        case "trashItem":
+          return this.model.defaults.trashItemButtons;
+        default:
+          return undefined;
       }
+    },
+
+    updateButtons: function () {
+      var $el = $(this.el);
+      var $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
+      $buttonsContainer.empty();
+
+      var folderClicked = this.model.getFolderClicked();
+      var fileClicked = this.model.getFileClicked();
 
       var model = this.model; // trap model
 
+      var buttonsType = this.getLastClickButtonsType();
       $buttonsContainer.append($(templates.buttons(buttonsType)));
+      
 
       // add onClick handler to each button
       $(buttonsType.buttons).each(function (idx, fb) {
@@ -1016,23 +1118,26 @@ define([
         buttonsType.enableButtons(isRepoPath);
       }
 
-      model.updateFolderButtons( folderClicked == undefined ? window.parent.HOME_FOLDER : folderClicked.attr("path") );
+      model.updateFolderButtons(folderClicked == undefined ? window.parent.HOME_FOLDER : folderClicked.attr("path"));
+
+      // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
+      var permissions = model.getPermissionsValues();
+      if (buttonsType.applyPermissions && Object.values(permissions).some((allowed) => !allowed)) {
+        buttonsType.applyPermissions(permissions);
+      }
     },
 
     updateButtonsMulti: function () {
-      var $el = $(this.el),
-          $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
-
+      var $el = $(this.el);
+      var $buttonsContainer = $el.find($("#fileBrowserButtons .body"));
       $buttonsContainer.empty();
-      var lastClick = this.model.getLastClick(),
-          folderClicked = this.model.getFolderClicked(),
-          fileClicked = this.model.getFileClicked();
 
-      var buttonsType = this.model.get("multiSelectButtons");
+      var fileClicked = this.model.getFileClicked();
 
       var model = this.model; // trap model
 
-      //require buttons template
+      // require buttons template
+      var buttonsType = this.model.get("multiSelectButtons");
       $buttonsContainer.append($(templates.buttons(buttonsType)));
 
       // add onClick handler to each button
@@ -1079,6 +1184,12 @@ define([
       if (selectedFilePath != null && buttonsType.enableButtons) {
         const isRepoPath = isRepositoryPath(selectedFilePath);
         buttonsType.enableButtons(isRepoPath);
+      }
+
+      // buttons are drawn visible, and the ones other code hid on purpose (e.g. VFS paths) must stay hidden
+      var permissions = model.getPermissionsValues();
+      if (buttonsType.applyPermissions && Object.values(permissions).some((allowed) => !allowed)) {
+        buttonsType.applyPermissions(permissions);
       }
     },
 
@@ -2098,6 +2209,8 @@ define([
     setCanPublish: FileBrowser.setCanPublish,
     setCanRead: FileBrowser.setCanRead,
     setCanCreate: FileBrowser.setCanCreate,
+    setCanEdit: FileBrowser.setCanEdit,
+    checkPermissions: FileBrowser.checkPermissions,
     updateShowDescriptions: FileBrowser.updateShowDescriptions,
     update: FileBrowser.update,
     updateData: FileBrowser.updateData,

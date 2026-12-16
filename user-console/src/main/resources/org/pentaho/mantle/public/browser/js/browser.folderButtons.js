@@ -12,9 +12,10 @@
 
 
 define([
+  "./browser.utils",
   "common-ui/jquery-pentaho-i18n",
   "common-ui/jquery"
-], function () {
+], function (BrowserUtils) {
 
   var local = {
     renameDialog: null,
@@ -26,28 +27,33 @@ define([
       that.buttons = [
         {
           id: "newFolderButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_newFolder'),
           handler: $.proxy(that.newFolderHandler, that)
         },
         {
           id: "deleteFolderButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_delete'),
           handler: $.proxy(that.deleteFolderHandler, that)
         },
         {
           id: "renameButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_rename'),
           handler: $.proxy(that.renameHandler, that)
         },
         {id: "separator"},
         {
           id: "pasteButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_paste'),
           handler: $.proxy(that.pasteHandler, that)
         },
         {id: "separator"},
         {
           id: "uploadButton",
+          // not marked with requiresCreate: canPublish (canUpload) already checks Create Content
           text: this.i18n.prop('contextAction_upload'),
           handler: $.proxy(that.uploadHandler, that)
         },
@@ -69,6 +75,15 @@ define([
     },
 
     buttons: [],
+
+    /**
+     * Applies new values of the permissions to the buttons already displayed.
+     *
+     * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. canEdit, canCreate)
+     */
+    applyPermissions: function (permissions) {
+      BrowserUtils.applyPermissions(this.buttons, permissions);
+    },
 
     initEventHandlers: function () {
       // listen for file action events
@@ -96,35 +111,18 @@ define([
     },
 
     canPublish: function (canPublish) {
-      if (canPublish) {
-        $('#uploadButton').show();
-      }
-      else {
-        $('#uploadButton').hide();
-      }
-      if ( ( $('#downloadButton').css('display') == "inline-block" ) ||
-          ( $('#uploadButton').css('display') == "inline-block" ) ) {
-        $('#optional-separator').show()
-      }
-      else {
-        $('#optional-separator').hide()
-      }
+      $("#uploadButton").toggle(canPublish);
+      BrowserUtils.updateSeparators();
     },
 
     canDownload: function (canDownload) {
       if (canDownload) {
         $('#downloadButton').show();
-      }
-      else {
+      } else {
         $('#downloadButton').hide();
       }
-      if ( ( $('#downloadButton').css('display') == "inline-block" ) ||
-          ( $('#uploadButton').css('display') == "inline-block" ) ) {
-        $('#optional-separator').show()
-      }
-      else {
-        $('#optional-separator').hide()
-      }
+
+      BrowserUtils.updateSeparators();
     },
 
     updateFolderPermissionButtons: function (permissions, multiSelectItems, renameAllowed) {

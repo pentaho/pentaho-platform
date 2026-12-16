@@ -40,6 +40,20 @@ public class SystemUtils {
   }
 
   /**
+   * Checks if the current user holds the permission configured in pentaho.xml as <code>edit-permission</code>.
+   * When no permission is configured, everyone can edit.
+   *
+   * @return {@code true} if the user can edit content, {@code false} otherwise.
+   */
+  public static boolean canEdit() {
+    String editPermission = PentahoSystem.getSystemSetting( "edit-permission", "" );
+    if ( editPermission != null && !editPermission.isEmpty() ) {
+      return PentahoSystem.get( IAuthorizationPolicy.class ).isAllowed( editPermission );
+    }
+    return true;
+  }
+
+  /**
    * Checks if the current user can upload to the specified directory.<br>
    * Existence and write permission checks on the upload directory are performed.
    *

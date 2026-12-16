@@ -19,6 +19,7 @@ import org.junit.runner.RunWith;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.pentaho.platform.api.engine.IContentGenerator;
 import org.pentaho.platform.api.engine.IPluginManager;
 import org.pentaho.platform.api.repository2.unified.IUnifiedRepository;
 import org.pentaho.platform.api.repository2.unified.RepositoryFile;
@@ -39,6 +40,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -251,6 +254,270 @@ public class RepositoryResourceTest {
 
     boolean result = repositoryResource.isStaticResource( request );
     assertFalse( result );
+  }
+  // endregion
+
+  // region PVFS Path Tests
+  @Test
+  public void testDoService_PvfsPath_ExistingFile_Success() throws Exception {
+    String contextId = "pvfs\t::file.prpt";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+    FileObject fileObject = mock( FileObject.class );
+    FileName fileName = mock( FileName.class );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://file.prpt" ) ).thenReturn( fileObject );
+      when( fileObject.exists() ).thenReturn( true );
+      when( fileObject.getName() ).thenReturn( fileName );
+      when( fileName.getBaseName() ).thenReturn( "file.prpt" );
+
+      when( pluginManager.getPluginIdForType( "prpt" ) ).thenReturn( "reporting" );
+
+      Response mockResponse = Response.ok().build();
+      doReturn( mockResponse ).when( repositoryResource ).getContentGeneratorResponse( any() );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.OK.getStatusCode(), response.getStatus() );
+    }
+  }
+
+  @Test
+  public void testDoService_PvfsPath_FileNotFound() throws Exception {
+    String contextId = "pvfs\t::nonexistent.prpt";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+    FileObject fileObject = mock( FileObject.class );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://nonexistent.prpt" ) ).thenReturn( fileObject );
+      when( fileObject.exists() ).thenReturn( false );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), response.getStatus() );
+    }
+  }
+
+  @Test
+  public void testDoService_PvfsPath_FileObjectNull() throws Exception {
+    String contextId = "pvfs\t::nullfile.prpt";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://nullfile.prpt" ) ).thenReturn( null );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), response.getStatus() );
+    }
+  }
+
+  @Test
+  public void testDoService_PvfsPath_ExceptionAccessingFile() throws Exception {
+    String contextId = "pvfs\t::errorfile.prpt";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://errorfile.prpt" ) ).thenThrow( new RuntimeException( "VFS error" ) );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), response.getStatus() );
+    }
+  }
+
+  @Test
+  public void testDoService_PvfsPath_PrptiFile_InvalidOutputFormat() throws Exception {
+    String contextId = "pvfs\t::report.prpti";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+    FileObject fileObject = mock( FileObject.class );
+    HttpServletRequest request = mock( HttpServletRequest.class );
+
+    repositoryResource.httpServletRequest = request;
+
+    Map<String, String[]> paramMap = new HashMap<>();
+    paramMap.put( "output-target", new String[] { "invalid-format" } );
+    when( request.getParameterMap() ).thenReturn( paramMap );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://report.prpti" ) ).thenReturn( fileObject );
+      when( fileObject.exists() ).thenReturn( true );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus() );
+    }
+  }
+
+  @Test
+  public void testDoService_PvfsPath_PrptiFile_ValidOutputFormat() throws Exception {
+    String contextId = "pvfs\t::report.prpti";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+    FileObject fileObject = mock( FileObject.class );
+    FileName fileName = mock( FileName.class );
+    HttpServletRequest request = mock( HttpServletRequest.class );
+
+    repositoryResource.httpServletRequest = request;
+
+    Map<String, String[]> paramMap = new HashMap<>();
+    paramMap.put( "output-target", new String[] { "table/html;page-mode=page" } );
+    when( request.getParameterMap() ).thenReturn( paramMap );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://report.prpti" ) ).thenReturn( fileObject );
+      when( fileObject.exists() ).thenReturn( true );
+      when( fileObject.getName() ).thenReturn( fileName );
+      when( fileName.getBaseName() ).thenReturn( "report.prpti" );
+
+      when( pluginManager.getPluginIdForType( "prpti" ) ).thenReturn( "reporting" );
+
+      Response mockResponse = Response.ok().build();
+      doReturn( mockResponse ).when( repositoryResource ).getContentGeneratorResponse( any() );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.OK.getStatusCode(), response.getStatus() );
+    }
+  }
+
+  @Test
+  public void testDoService_PvfsPath_NoPluginFoundForExtension() throws Exception {
+    String contextId = "pvfs\t::file.unknown";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+    FileObject fileObject = mock( FileObject.class );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://file.unknown" ) ).thenReturn( fileObject );
+      when( fileObject.exists() ).thenReturn( true );
+
+      when( pluginManager.getPluginIdForType( "unknown" ) ).thenReturn( null );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), response.getStatus() );
+    }
+  }
+
+  @Test
+  public void testDoService_PvfsPath_WithSubdirectories() throws Exception {
+    String contextId = "pvfs\t::folder/subfolder/report.prpt";
+    String resourceId = "viewer";
+
+    // Mock Bowl and KettleVFS
+    Bowl bowl = mock( Bowl.class );
+    IKettleVFS vfs = mock( IKettleVFS.class );
+    FileObject fileObject = mock( FileObject.class );
+    FileName fileName = mock( FileName.class );
+
+    doReturn( bowl ).when( repositoryResource ).getBowl();
+
+    try ( MockedStatic<KettleVFS> kettleVFS = Mockito.mockStatic( KettleVFS.class ) ) {
+      kettleVFS.when( () -> KettleVFS.getInstance( bowl ) ).thenReturn( vfs );
+
+      when( vfs.getFileObject( "pvfs://folder/subfolder/report.prpt" ) ).thenReturn( fileObject );
+      when( fileObject.exists() ).thenReturn( true );
+      when( fileObject.getName() ).thenReturn( fileName );
+      when( fileName.getBaseName() ).thenReturn( "report.prpt" );
+
+      when( pluginManager.getPluginIdForType( "prpt" ) ).thenReturn( "reporting" );
+
+      Response mockResponse = Response.ok().build();
+      doReturn( mockResponse ).when( repositoryResource ).getContentGeneratorResponse( any() );
+
+      Response response = repositoryResource.doService( contextId, resourceId );
+
+      assertEquals( Response.Status.OK.getStatusCode(), response.getStatus() );
+    }
+  }
+  // endregion
+
+  // region edit permission tests
+  private Response getContentGeneratorResponse( String contentGeneratorId ) {
+    IContentGenerator contentGenerator = mock( IContentGenerator.class );
+    when( pluginManager.getContentGenerator( "xanalyzer", contentGeneratorId ) ).thenReturn( contentGenerator );
+
+    RepositoryResource.ContentTypeCGFactory factory =
+      spy( repositoryResource.new ContentTypeCGFactory( contentGeneratorId, "xanalyzer" ) );
+    doReturn( mock( GeneratorStreamingOutput.class ) ).when( factory ).getStreamingOutput( any() );
+
+    return repositoryResource.getContentGeneratorResponse( factory );
+  }
+
+  @Test
+  public void testGetContentGeneratorResponse_EditorForbiddenWhenUserCannotEdit() {
+    doReturn( false ).when( repositoryResource ).canEdit();
+
+    assertEquals( Response.Status.FORBIDDEN.getStatusCode(), getContentGeneratorResponse( "editor" ).getStatus() );
+    assertEquals( Response.Status.FORBIDDEN.getStatusCode(), getContentGeneratorResponse( "edit" ).getStatus() );
+  }
+
+  @Test
+  public void testGetContentGeneratorResponse_EditorAllowedWhenUserCanEdit() {
+    doReturn( true ).when( repositoryResource ).canEdit();
+
+    assertEquals( Response.Status.OK.getStatusCode(), getContentGeneratorResponse( "editor" ).getStatus() );
+  }
+
+  @Test
+  public void testGetContentGeneratorResponse_ViewerNeverChecksEditPermission() {
+    assertEquals( Response.Status.OK.getStatusCode(), getContentGeneratorResponse( "viewer" ).getStatus() );
+    verify( repositoryResource, never() ).canEdit();
   }
   // endregion
 }
