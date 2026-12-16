@@ -1087,6 +1087,37 @@ public class SolutionImportHandlerTest {
     }
   }
 
+  @Test
+  public void testCreateSchedulerJobPausedStateFailedCreationDoesNotPauseTheErrorMessage() throws Exception {
+    // SchedulerResource.createJob() reports a failure as HTTP 500 with the error message as its entity.
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.request.getJobState() ).thenReturn( JobState.PAUSED );
+      when( fixture.response.getStatus() ).thenReturn( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode() );
+      when( fixture.response.getEntity() ).thenReturn( "input file not found" );
+      Assert.assertSame( fixture.response, importHandler.createSchedulerJob( fixture.resource, fixture.request ) );
+      verify( fixture.resource, never() ).pauseJob( ArgumentMatchers.any( IJobRequest.class ) );
+    }
+  }
+
+  @Test
+  public void testScheduleImportFailedCreationOfAPausedScheduleReportsTheServerError() throws Exception {
+    // The creation error must reach the import log instead of being replaced by a failure to pause a job whose id is
+    // that error message.
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.request.getJobState() ).thenReturn( JobState.PAUSED );
+      when( fixture.response.getStatus() ).thenReturn( Response.Status.INTERNAL_SERVER_ERROR.getStatusCode() );
+      when( fixture.response.getEntity() ).thenReturn( "input file not found" );
+      when( fixture.scheduler.createJobRequest() ).thenReturn( mock( IJobRequest.class ) );
+      Mockito.doThrow( new IllegalStateException( "no job with that id" ) ).when( fixture.resource )
+        .pauseJob( ArgumentMatchers.any( IJobRequest.class ) );
+      fixture.run();
+      verify( fixture.resource, never() ).pauseJob( ArgumentMatchers.any( IJobRequest.class ) );
+      verify( logger ).error( Messages.getInstance()
+        .getString( "SolutionImportHandler.ERROR_IMPORTING_SCHEDULE", "TestJob", "input file not found" ) );
+      Assert.assertTrue( ImportSession.getSession().getImportedScheduleJobIds().isEmpty() );
+    }
+  }
+
   private class ScheduleImportFixture implements AutoCloseable {
     private final IScheduler scheduler = mock( IScheduler.class );
     private final ISchedulerResource resource = mock( ISchedulerResource.class );
