@@ -485,10 +485,10 @@ define([
           type: "GET",
           async: true,
           success: function (response) {
-            folderButtons.canPublish(response == "true", model.get("canCreate"));
+            folderButtons.canPublish(response == "true");
           },
           error: function (response) {
-            folderButtons.canPublish(false, model.get("canCreate"));
+            folderButtons.canPublish(false);
           }
         });
 

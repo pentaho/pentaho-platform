@@ -54,7 +54,7 @@ define([
         {id: "separator"},
         {
           id: "uploadButton",
-          // requiresCreate: true, - not marked, as the visibility is also decided by canUpload (see applyPermissions and canPublish)
+          // not marked with requiresCreate: canPublish (canUpload) already checks Create Content
           text: this.i18n.prop('contextAction_upload'),
           handler: $.proxy(that.uploadHandler, that)
         },
@@ -84,12 +84,7 @@ define([
      */
     applyPermissions: function (permissions) {
       BrowserUtils.applyPermissions(this.buttons, permissions);
-
-      // Upload is also decided by its own check, which a granted Create Content permission must not override
-      this.updateUploadButton(permissions.canCreate);
     },
-
-    uploadAllowed: true,
 
     initEventHandlers: function () {
       // listen for file action events
@@ -116,10 +111,9 @@ define([
       }
     },
 
-    canPublish: function (canPublish, canCreate) {
-      this.uploadAllowed = canPublish;
-
-      this.updateUploadButton(canCreate);
+    canPublish: function (canPublish) {
+      $("#uploadButton").toggle(canPublish);
+      BrowserUtils.updateSeparators();
     },
 
     canDownload: function (canDownload) {
@@ -171,11 +165,6 @@ define([
           target.show();
         }
       });
-    },
-
-    updateUploadButton: function (canCreate) {
-      $("#uploadButton").toggle(canCreate && this.uploadAllowed);
-      BrowserUtils.updateSeparators();
     },
 
     eventLogger: function (event) {
