@@ -74,11 +74,10 @@
             <value>blob:</value>
           </set>
         </entry>
-        <entry key="frame-src">
-          <set>
-            <value>'self'</value>
-          </set>
-        </entry>
+        <!-- Always 'self', plus the optional comma-separated origins in `system.csp-additional-frame-src`
+             (e.g. external pages opened as tabs, such as the hosts in `deeplink_allowed_urls.properties`). -->
+        <entry key="frame-src"
+               value="#{T(org.springframework.util.StringUtils).tokenizeToStringArray('''self'',${system.csp-additional-frame-src:}', ',')}" />
         <entry key="font-src">
           <set>
             <value>'self'</value>
@@ -104,12 +103,12 @@
             <value>'self'</value>
           </set>
         </entry>
-        <!-- Overlaps the legacy `X-Frame-Options` header, which is still sent by the Tomcat filter. -->
-        <entry key="frame-ancestors">
-          <set>
-            <value>'self'</value>
-          </set>
-        </entry>
+        <!-- Always 'self', plus the optional comma-separated origins in `system.csp-additional-frame-ancestors`.
+             Overlaps the legacy `X-Frame-Options` header, still sent by the Tomcat filter: modern browsers
+             (Chrome, Edge, Firefox, Safari) ignore it when `frame-ancestors` is present, so the origins listed
+             here can embed Pentaho without disabling it. -->
+        <entry key="frame-ancestors"
+               value="#{T(org.springframework.util.StringUtils).tokenizeToStringArray('''self'',${system.csp-additional-frame-ancestors:}', ',')}" />
       </map>
     </property>
   </bean>
