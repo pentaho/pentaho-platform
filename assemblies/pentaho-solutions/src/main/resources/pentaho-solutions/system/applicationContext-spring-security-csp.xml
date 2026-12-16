@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ******************************************************************************
+ *
+ * Pentaho
+ *
+ * Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
+ *
+ * Use of this software is governed by the Business Source License included
+ * in the LICENSE.TXT file.
+ *
+ * Change Date: 2030-06-15
+ ******************************************************************************* -->
+<!--+
+  | Application context containing Content-Security-Policy (CSP) related beans.
+  |
+  | Plugins can contribute their own request sets by declaring a published
+  | `CspRequestSetConfigurationPojo` bean with `parentName` set to `root` (or to another set).
+  | For a request, only the first matching child set applies, merged with its ancestors.
+  +-->
+<beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns:pen="http://www.pentaho.com/schema/pentaho-system"
+       xmlns:swm="http://www.hitachivantara.com/schema/security/web/model/spring"
+       xmlns="http://www.springframework.org/schema/beans"
+       xsi:schemaLocation="
+          http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-4.3.xsd
+          http://www.pentaho.com/schema/pentaho-system http://www.pentaho.com/schema/pentaho-system.xsd
+          http://www.hitachivantara.com/schema/security/web/model/spring http://www.hitachivantara.com/schema/security/web/model/spring/hv-swm-spring.xsd"
+       default-lazy-init="true">
+
+  <!-- region CSP Configurations -->
+
+  <!-- Root CSP configuration: the baseline compatible with the legacy (Dojo, requireJS, GWT) UIs. -->
+  <bean class="com.hitachivantara.security.web.impl.model.csp.CspRequestSetConfigurationPojo">
+    <pen:publish as-type="INTERFACES" />
+
+    <!-- There can be only one root CSP configuration -->
+    <property name="name" value="root" />
+
+    <property name="requestMatcher">
+      <swm:all-request-matcher />
+    </property>
+
+    <property name="enabled" value="${system.csp-enabled:true}" />
+
+    <!-- When `true`, sends `Content-Security-Policy-Report-Only`, which reports but does not enforce. -->
+    <property name="reportOnly" value="${system.csp-report-only:false}" />
+
+    <property name="directives">
+      <map>
+        <entry key="default-src">
+          <set>
+            <value>'self'</value>
+          </set>
+        </entry>
+        <entry key="script-src">
+          <set>
+            <value>'self'</value>
+            <value>blob:</value>
+            <value>'unsafe-inline'</value>
+            <value>'unsafe-eval'</value>
+            <!-- Brightcove player on the Home page -->
+            <value>players.brightcove.net</value>
+          </set>
+        </entry>
+        <entry key="style-src">
+          <set>
+            <value>'self'</value>
+            <value>'unsafe-inline'</value>
+            <value>fonts.googleapis.com</value>
+          </set>
+        </entry>
+        <entry key="img-src">
+          <set>
+            <value>'self'</value>
+            <value>data:</value>
+            <value>blob:</value>
+          </set>
+        </entry>
+        <entry key="frame-src">
+          <set>
+            <value>'self'</value>
+            <value>players.brightcove.net</value>
+          </set>
+        </entry>
+        <entry key="font-src">
+          <set>
+            <value>'self'</value>
+            <value>data:</value>
+            <value>fonts.gstatic.com</value>
+            <!-- Fonts used by CDA and CDE.
+                 TODO: should be contributed by the CDA/CDE plugins once they use security-web. -->
+            <value>themes.googleusercontent.com</value>
+          </set>
+        </entry>
+        <entry key="object-src">
+          <set>
+            <value>'none'</value>
+          </set>
+        </entry>
+        <entry key="base-uri">
+          <set>
+            <value>'self'</value>
+          </set>
+        </entry>
+        <entry key="form-action">
+          <set>
+            <value>'self'</value>
+          </set>
+        </entry>
+        <!-- Overlaps the legacy `X-Frame-Options` header, which is still sent by the Tomcat filter. -->
+        <entry key="frame-ancestors">
+          <set>
+            <value>'self'</value>
+          </set>
+        </entry>
+      </map>
+    </property>
+  </bean>
+
+  <!-- Modern UI (login page and app shell): stricter, without `'unsafe-eval'`.
+       TODO: should be contributed by the app shell plugin once it uses security-web. -->
+  <bean class="com.hitachivantara.security.web.impl.model.csp.CspRequestSetConfigurationPojo">
+    <pen:publish as-type="INTERFACES" />
+
+    <property name="name" value="modern-ui" />
+    <property name="parentName" value="root" />
+
+    <property name="requestMatcher">
+      <swm:or-request-matcher>
+        <swm:regex-request-matcher pattern="^/plugin/app-shell/content/.*" />
+        <swm:regex-request-matcher pattern="^/content/login/web/.*" />
+      </swm:or-request-matcher>
+    </property>
+
+    <property name="excludedDirectives">
+      <map>
+        <entry key="script-src">
+          <set>
+            <value>'unsafe-eval'</value>
+          </set>
+        </entry>
+      </map>
+    </property>
+  </bean>
+
+  <!-- Aggregates all registered CSP request set configurations, from the system and plugins -->
+  <bean id="aggregatedCspConfiguration"
+        class="com.hitachivantara.security.web.impl.model.csp.AggregatedRequestSetCspConfiguration">
+    <pen:publish as-type="INTERFACES" />
+
+    <property name="requestSetConfigurations">
+      <pen:list class="com.hitachivantara.security.web.model.csp.CspRequestSetConfiguration" />
+    </property>
+  </bean>
+
+  <!-- endregion configurations -->
+
+  <!-- Sets the CSP header. See use in `filterChainProxy` in `applicationContext-spring-security.xml`. -->
+  <bean id="cspFilter" class="com.hitachivantara.security.web.impl.service.csp.servlet.ContentSecurityPolicyFilter">
+    <constructor-arg ref="aggregatedCspConfiguration" />
+  </bean>
+</beans>
