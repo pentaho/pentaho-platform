@@ -22,6 +22,7 @@ import org.junit.Ignore;
 import org.junit.Test;
 import org.mockito.ArgumentMatcher;
 import org.mockito.ArgumentMatchers;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.pentaho.platform.api.engine.IAuthorizationPolicy;
@@ -61,6 +62,7 @@ import org.pentaho.platform.plugin.services.importexport.exportManifest.bindings
 import org.pentaho.platform.plugin.services.importexport.exportManifest.bindings.ExportManifestMetaStore;
 import org.pentaho.platform.plugin.services.messages.Messages;
 import org.pentaho.platform.security.policy.rolebased.IRoleAuthorizationPolicyRoleBindingDao;
+import org.pentaho.platform.security.policy.rolebased.actions.SchedulerAction;
 
 import javax.ws.rs.core.Response;
 import java.io.File;
@@ -626,6 +628,8 @@ public class SolutionImportHandlerTest {
       // The authorized resource start can silently do nothing after the restore session expires.
       when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
       fixture.run();
+      verify( fixture.scheduler ).pause();
+      verify( fixture.resource, never() ).pause();
       verify( fixture.scheduler ).start();
       verify( fixture.scheduler, times( 2 ) ).getStatus();
       verify( fixture.resource, never() ).start();
@@ -657,7 +661,7 @@ public class SolutionImportHandlerTest {
   public void testScheduleImportRestartsAfterPauseFailure() throws Exception {
     try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
       RuntimeException failure = new IllegalStateException( "pause failed after changing state" );
-      Mockito.doThrow( failure ).when( fixture.resource ).pause();
+      Mockito.doThrow( failure ).when( fixture.scheduler ).pause();
       Assert.assertSame( failure, fixture.failure() );
       verify( fixture.resource ).start();
       verify( fixture.resource, never() ).getJobsList();
@@ -669,10 +673,119 @@ public class SolutionImportHandlerTest {
     try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
       when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
       RuntimeException failure = new IllegalStateException( "pause failed" );
-      Mockito.doThrow( failure ).when( fixture.resource ).pause();
+      Mockito.doThrow( failure ).when( fixture.scheduler ).pause();
       Assert.assertSame( failure, fixture.failure() );
       verify( fixture.scheduler ).start();
       verify( fixture.resource, never() ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportUnauthorizedCallerDoesNotResumeAnAdministratorPause() throws Exception {
+    // A caller that may not schedule never pauses anything, so it must not restart anything either: a pause made by an
+    // administrator meanwhile must stay in place.
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.policy.isAllowed( SchedulerAction.NAME ) ).thenReturn( false );
+      when( fixture.scheduler.getStatus() )
+        .thenReturn( IScheduler.SchedulerStatus.RUNNING, IScheduler.SchedulerStatus.PAUSED );
+      fixture.run();
+      fixture.verifyNeitherPausedNorRestarted();
+      Assert.assertEquals( Collections.singletonList( "job-id" ),
+        new ArrayList<>( ImportSession.getSession().getImportedScheduleJobIds() ) );
+    }
+  }
+
+  @Test
+  public void testScheduleImportUnauthorizedCallerFailureNeitherPausesNorRestarts() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.restore();
+      RuntimeException failure = new IllegalStateException( "not allowed to schedule" );
+      when( fixture.resource.getJobsList() ).thenThrow( failure );
+      when( fixture.policy.isAllowed( SchedulerAction.NAME ) ).thenReturn( false );
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      Assert.assertSame( failure, fixture.failure() );
+      fixture.verifyNeitherPausedNorRestarted();
+      // Nothing was paused, so the restore log must not claim the scheduler was paused or restarted.
+      verify( logger, never() ).debug( "Pausing the scheduler before the start of the restore process" );
+      verify( logger, never() ).debug( "Successfully paused the scheduler" );
+      verify( logger, never() ).debug( "Successfully started the scheduler" );
+    }
+  }
+
+  @Test
+  public void testScheduleImportMissingAuthorizationPolicyNeitherPausesNorRestarts() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.system.when( () -> PentahoSystem.get( IAuthorizationPolicy.class ) ).thenReturn( null );
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      fixture.run();
+      fixture.verifyNeitherPausedNorRestarted();
+    }
+  }
+
+  @Test
+  public void testScheduleImportFailingAuthorizationCheckNeitherPausesNorRestarts() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.policy.isAllowed( SchedulerAction.NAME ) )
+        .thenThrow( new IllegalStateException( "no authentication" ) );
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      fixture.run();
+      fixture.verifyNeitherPausedNorRestarted();
+    }
+  }
+
+  @Test
+  public void testScheduleImportAuthorizationIsCheckedBeforePausing() throws Exception {
+    // Ownership of the pause is decided up front, so losing the authorization during the import (for example when a
+    // restore's session expires) still lets the import restart the scheduler it paused.
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      when( fixture.policy.isAllowed( SchedulerAction.NAME ) ).thenReturn( true, false );
+      fixture.run();
+      InOrder inOrder = Mockito.inOrder( fixture.policy, fixture.scheduler );
+      inOrder.verify( fixture.policy ).isAllowed( "org.pentaho.scheduler.manage" );
+      inOrder.verify( fixture.scheduler ).pause();
+      inOrder.verify( fixture.scheduler ).start();
+      verify( fixture.policy, times( 1 ) ).isAllowed( SchedulerAction.NAME );
+      verify( fixture.resource, never() ).pause();
+      verify( fixture.resource, never() ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportAuthorizationGrantedAfterTheDecisionNeitherPausesNorRestarts() throws Exception {
+    // The pause does not go through SchedulerResource.pause(), whose own authorization check could disagree with the
+    // decision taken here and pause a scheduler this import would then not restart.
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      when( fixture.policy.isAllowed( SchedulerAction.NAME ) ).thenReturn( false, true );
+      fixture.run();
+      verify( fixture.policy, times( 1 ) ).isAllowed( SchedulerAction.NAME );
+      fixture.verifyNeitherPausedNorRestarted();
+    }
+  }
+
+  @Test
+  public void testScheduleImportAuthorizedImportOfAPausedSchedulerUsesTheAuthorizedRestart() throws Exception {
+    // The scheduler was already paused before the import, so this import does not own the pause and keeps the
+    // authorization-checked restart.
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      fixture.run();
+      verify( fixture.scheduler ).pause();
+      verify( fixture.resource, never() ).pause();
+      verify( fixture.scheduler, never() ).start();
+      verify( fixture.resource ).start();
+    }
+  }
+
+  @Test
+  public void testScheduleImportCheckedPauseFailureIsWrappedAndStillRestarts() throws Exception {
+    try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
+      when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING );
+      SchedulerException pauseFailure = new SchedulerException( "quartz cannot enter standby" );
+      Mockito.doThrow( pauseFailure ).when( fixture.scheduler ).pause();
+      Assert.assertSame( pauseFailure, fixture.failure().getCause() );
+      verify( fixture.scheduler ).start();
+      verify( fixture.resource, never() ).createJob( ArgumentMatchers.any( IJobScheduleRequest.class ) );
     }
   }
 
@@ -728,7 +841,7 @@ public class SolutionImportHandlerTest {
   public void testScheduleImportDoesNotSuppressAnExceptionOntoItself() throws Exception {
     try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
       RuntimeException shared = new IllegalStateException( "shared failure" );
-      Mockito.doThrow( shared ).when( fixture.resource ).pause();
+      Mockito.doThrow( shared ).when( fixture.scheduler ).pause();
       Mockito.doThrow( shared ).when( fixture.resource ).start();
       Mockito.doThrow( shared ).when( logger ).error( fixture.restartMessage(), shared );
       Assert.assertSame( shared, fixture.failure() );
@@ -777,7 +890,7 @@ public class SolutionImportHandlerTest {
       SchedulerException status = new SchedulerException( "status unavailable after restart" );
       when( fixture.scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.RUNNING ).thenThrow( status );
       RuntimeException original = new IllegalStateException( "pause failed" );
-      Mockito.doThrow( original ).when( fixture.resource ).pause();
+      Mockito.doThrow( original ).when( fixture.scheduler ).pause();
       Assert.assertSame( original, fixture.failure() );
       Assert.assertEquals( 1, original.getSuppressed().length );
       Assert.assertSame( status, original.getSuppressed()[0].getCause() );
@@ -813,7 +926,7 @@ public class SolutionImportHandlerTest {
   public void testScheduleImportDoesNotCatchErrorsOrAttemptRecovery() throws Exception {
     try ( ScheduleImportFixture fixture = new ScheduleImportFixture() ) {
       Error error = new AssertionError( "fatal pause" );
-      Mockito.doThrow( error ).when( fixture.resource ).pause();
+      Mockito.doThrow( error ).when( fixture.scheduler ).pause();
       try {
         fixture.run();
         Assert.fail( "Expected original Error" );
@@ -977,6 +1090,7 @@ public class SolutionImportHandlerTest {
   private class ScheduleImportFixture implements AutoCloseable {
     private final IScheduler scheduler = mock( IScheduler.class );
     private final ISchedulerResource resource = mock( ISchedulerResource.class );
+    private final IAuthorizationPolicy policy = mock( IAuthorizationPolicy.class );
     private final Response response = mock( Response.class );
     private final IJobScheduleRequest request = newRequest();
     private final List<IJobScheduleRequest> requests = new ArrayList<>( Collections.singletonList( request ) );
@@ -984,6 +1098,8 @@ public class SolutionImportHandlerTest {
 
     ScheduleImportFixture() throws Exception {
       system.when( () -> PentahoSystem.get( IScheduler.class, "IScheduler2", null ) ).thenReturn( scheduler );
+      system.when( () -> PentahoSystem.get( IAuthorizationPolicy.class ) ).thenReturn( policy );
+      when( policy.isAllowed( SchedulerAction.NAME ) ).thenReturn( true );
       when( scheduler.createSchedulerResource() ).thenReturn( resource );
       when( scheduler.getStatus() ).thenReturn( IScheduler.SchedulerStatus.PAUSED );
       when( resource.getJobsList() ).thenReturn( Collections.emptyList() );
@@ -1020,6 +1136,13 @@ public class SolutionImportHandlerTest {
       } catch ( RuntimeException failure ) {
         return failure;
       }
+    }
+
+    void verifyNeitherPausedNorRestarted() throws Exception {
+      verify( scheduler, never() ).pause();
+      verify( resource, never() ).pause();
+      verify( scheduler, never() ).start();
+      verify( resource, never() ).start();
     }
 
     String restartMessage() {
