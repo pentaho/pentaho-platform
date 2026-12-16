@@ -45,27 +45,32 @@ define([
         },
         {
           id: "editButton",
+          requiresEdit: true,
           text: this.i18n.prop('contextAction_edit'),
           handler: $.proxy(that.editHandler, that)
         },
         {id: "separator"},
         {
           id: "cutbutton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_cut'),
           handler: $.proxy(that.cutHandler, that)
         },
         {
           id: "copyButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_copy'),
           handler: $.proxy(that.copyHandler, that)
         },
         {
           id: "deleteButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_delete'),
           handler: $.proxy(that.deleteHandler, that)
         },
         {
           id: "renameButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_rename'),
           handler: $.proxy(that.renameHandler, that)
         },
@@ -106,13 +111,26 @@ define([
 
     buttons: [],
 
+    selectedPath: null,
+
+    /**
+     * Applies new values of the permissions to the buttons already displayed.
+     *
+     * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. canEdit, canCreate)
+     */
+    applyPermissions: function (permissions) {
+      BrowserUtils.applyPermissions(this.buttons, permissions);
+
+      if (this.selectedPath) {
+        this.updateEditButton(this.selectedPath, permissions.canEdit);
+      }
+    },
+
     favoriteItems: [],
 
     updateFavoriteItems: true,
 
     isFavorite: false,
-
-    renameDialog: null,
 
     initEventHandlers: function () {
       var that = this; // trap this
@@ -146,12 +164,11 @@ define([
     canDownload: function (canDownload) {
       if (canDownload) {
         $('#downloadButton').show();
-        $('#optional-separator').show();
-      }
-      else {
+      } else {
         $('#downloadButton').hide();
-        $('#optional-separator').hide();
       }
+
+      BrowserUtils.updateSeparators();
     },
 
     eventLogger: function (event) {
@@ -196,7 +213,7 @@ define([
         //TODO for now, "Open" and "Open in new window" buttons are always enabled. Extension support/error dialog is handled in SolutionBrowserPanel.
         if (buttonDef.id !== "openButton" && buttonDef.id !== "openNewButton") {
           let target;
-          if ( buttonDef.id == "separator" ){
+          if (buttonDef.id == "separator") {
             target = $(".separator");
           } else {
             target = $("#" + buttonDef.id);
@@ -204,7 +221,7 @@ define([
 
           target.prop("disabled", !enableButtons);
 
-          if( !enableButtons ){
+          if (!enableButtons) {
             target.hide();
           } else {
             target.show();
@@ -220,10 +237,11 @@ define([
     updateCopyButtonPanel: function (canCopy) {
       if (canCopy == "true") {
         $('#copyButton').show();
-      }
-      else {
+      } else {
         $('#copyButton').hide();
       }
+
+      BrowserUtils.updateSeparators();
     },
 
     // Listen for changes in favorites. Do not update list immediately.
@@ -260,7 +278,8 @@ define([
     },
 
     // Respond to changes in selected file
-    onFileSelect: function (path) {
+    onFileSelect: function (path, hasEditPermission) {
+      this.selectedPath = path;
       this.refreshFavoritesList(); // refresh if necessary
       this.toggleFavoriteContext(path);
 
@@ -269,20 +288,26 @@ define([
       if (this.browserUtils.isScheduleAllowed(extension)) {
         $('#runButton').show();
         $('#scheduleButton').show();
-      }
-      else {
+      } else {
         $('#runButton').hide();
         $('#scheduleButton').hide();
       }
 
-      // BISERVER-9435
-      if (this.browserUtils.isFileExecutable(extension) &&
-          this.browserUtils.isEditAllowed(extension)) {
+      this.updateEditButton(path, hasEditPermission);
+    },
+
+    // BISERVER-9435
+    updateEditButton: function (path, hasEditPermission) {
+      var extension = path.substring(path.lastIndexOf('.') + 1, path.length);
+      var canEdit = hasEditPermission && this.browserUtils.isEditAllowed(extension);
+
+      if (canEdit && this.browserUtils.isFileExecutable(extension)) {
         $('#editButton').show();
-      }
-      else {
+      } else {
         $('#editButton').hide();
       }
+
+      BrowserUtils.updateSeparators();
     },
 
     toggleFavoriteContext: function (path) {

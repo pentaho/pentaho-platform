@@ -20,6 +20,7 @@ import org.junit.runner.RunWith;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.pentaho.platform.api.engine.IContentGenerator;
 import org.pentaho.platform.api.engine.IPluginManager;
 import org.pentaho.platform.api.repository2.unified.IUnifiedRepository;
 import org.pentaho.platform.api.repository2.unified.RepositoryFile;
@@ -47,6 +48,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -489,6 +492,40 @@ public class RepositoryResourceTest {
 
       assertEquals( Response.Status.OK.getStatusCode(), response.getStatus() );
     }
+  }
+  // endregion
+
+  // region edit permission tests
+  private Response getContentGeneratorResponse( String contentGeneratorId ) {
+    IContentGenerator contentGenerator = mock( IContentGenerator.class );
+    when( pluginManager.getContentGenerator( "xanalyzer", contentGeneratorId ) ).thenReturn( contentGenerator );
+
+    RepositoryResource.ContentTypeCGFactory factory =
+      spy( repositoryResource.new ContentTypeCGFactory( contentGeneratorId, "xanalyzer" ) );
+    doReturn( mock( GeneratorStreamingOutput.class ) ).when( factory ).getStreamingOutput( any() );
+    
+    return repositoryResource.getContentGeneratorResponse( factory );
+  }
+
+  @Test
+  public void testGetContentGeneratorResponse_EditorForbiddenWhenUserCannotEdit() {
+    doReturn( false ).when( repositoryResource ).canEdit();
+
+    assertEquals( Response.Status.FORBIDDEN.getStatusCode(), getContentGeneratorResponse( "editor" ).getStatus() );
+    assertEquals( Response.Status.FORBIDDEN.getStatusCode(), getContentGeneratorResponse( "edit" ).getStatus() );
+  }
+
+  @Test
+  public void testGetContentGeneratorResponse_EditorAllowedWhenUserCanEdit() {
+    doReturn( true ).when( repositoryResource ).canEdit();
+
+    assertEquals( Response.Status.OK.getStatusCode(), getContentGeneratorResponse( "editor" ).getStatus() );
+  }
+
+  @Test
+  public void testGetContentGeneratorResponse_ViewerNeverChecksEditPermission() {
+    assertEquals( Response.Status.OK.getStatusCode(), getContentGeneratorResponse( "viewer" ).getStatus() );
+    verify( repositoryResource, never() ).canEdit();
   }
   // endregion
 }
