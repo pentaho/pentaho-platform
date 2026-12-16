@@ -12,9 +12,10 @@
 
 
 define([
+  "./browser.utils",
   "common-ui/jquery-pentaho-i18n",
   "common-ui/jquery"
-], function () {
+], function (BrowserUtils) {
 
   var local = {
 
@@ -33,16 +34,19 @@ define([
         {id: "separator"},
         {
           id: "cutButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_cut'),
           handler: $.proxy(that.cutHandler, that)
         },
         {
           id: "copyButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_copy'),
           handler: $.proxy(that.copyHandler, that)
         },
         {
           id: "deleteButton",
+          requiresCreate: true,
           text: this.i18n.prop('contextAction_delete'),
           handler: $.proxy(that.deleteHandler, that)
         }
@@ -52,6 +56,15 @@ define([
     },
 
     buttons: [],
+
+    /**
+     * Applies new values of the permissions to the buttons already displayed.
+     *
+     * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. canEdit, canCreate)
+     */
+    applyPermissions: function (permissions) {
+      BrowserUtils.applyPermissions(this.buttons, permissions);
+    },
 
     initEventHandlers: function () {
       // listen for file action events

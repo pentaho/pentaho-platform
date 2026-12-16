@@ -53,6 +53,7 @@ import org.pentaho.platform.engine.core.system.PentahoSystem;
 import org.pentaho.platform.repository.RepositoryDownloadWhitelist;
 import org.pentaho.platform.repository.RepositoryFilenameUtils;
 import org.pentaho.platform.util.RepositoryPathEncoder;
+import org.pentaho.platform.web.http.api.resources.utils.SystemUtils;
 import org.pentaho.platform.web.http.api.resources.utils.XactionSaxonExtensions;
 import org.pentaho.platform.web.http.messages.Messages;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
@@ -1182,12 +1183,7 @@ public class RepositoryResource extends AbstractJaxRSResource {
   }
 
   boolean canEdit() {
-    String editPermission = PentahoSystem.getSystemSetting( "edit-permission", "" );
-    if ( editPermission != null && editPermission.length() > 0 ) {
-      IAuthorizationPolicy authorizationPolicy = PentahoSystem.get( IAuthorizationPolicy.class );
-      return authorizationPolicy.isAllowed( editPermission );
-    }
-    return true;
+    return SystemUtils.canEdit();
   }
 
   public enum AllowedPrptiTypes {

@@ -204,6 +204,55 @@ define([
   }
   BrowserUtils.prototype = local;
 
+  /**
+   * Shows the separators that split two groups of visible buttons and hides the ones that do not, e.g. after every
+   * button of a group was hidden, or shown again.
+   */
+  BrowserUtils.updateSeparators = function () {
+    var hasVisibleButton = false;
+    var pendingSeparator = null;
+
+    $("#fileBrowserButtons .body").children().each(function () {
+      var $item = $(this);
+      if ($item.hasClass("separator")) {
+        $item.hide();
+
+        if (hasVisibleButton) {
+          pendingSeparator = $item;
+          hasVisibleButton = false;
+        }
+      } else if ($item.css("display") !== "none") {
+        if (pendingSeparator) {
+          pendingSeparator.show();
+          pendingSeparator = null;
+        }
+
+        hasVisibleButton = true;
+      }
+    });
+  };
+
+  /**
+   * Shows each button whose permission the user has, hides the others, and updates the separators around them.
+   * The edit action requires the edit permission (edit-permission in pentaho.xml); the other content-changing
+   * actions require the Create Content permission.
+   *
+   * @param {Array<{id: string, requires<Permission>?: boolean}>} buttons the buttons of a button type
+   * @param {Object<string, boolean>} permissions whether the user has each permission, by name (e.g. canEdit, canCreate)
+   */
+  BrowserUtils.applyPermissions = function (buttons, permissions) {
+    Object.keys(permissions).forEach((key) => {
+      var flag = "requires" + key.replace(/^can/, "");
+      $(buttons
+        .filter((button) => button[flag])
+        .map((button) => "#" + button.id)
+        .join(",")
+      ).toggle(permissions[key]);
+    });
+
+    BrowserUtils.updateSeparators();
+  };
+
   return BrowserUtils;
 
 });
