@@ -83,8 +83,7 @@
             <value>'self'</value>
             <value>data:</value>
             <value>fonts.gstatic.com</value>
-            <!-- Fonts used by CDA and CDE.
-                 TODO: should be contributed by the CDA/CDE plugins once they use security-web. -->
+            <!-- Fonts used by CDA and CDE -->
             <value>themes.googleusercontent.com</value>
           </set>
         </entry>
@@ -111,8 +110,7 @@
     </property>
   </bean>
 
-  <!-- Modern UI (login page and app shell): stricter, without `'unsafe-eval'`.
-       TODO: should be contributed by the app shell plugin once it uses security-web. -->
+  <!-- Modern UI (login page and app shell): stricter, without `'unsafe-eval'`. -->
   <bean class="com.hitachivantara.security.web.impl.model.csp.CspRequestSetConfigurationPojo">
     <pen:publish as-type="INTERFACES" />
 
