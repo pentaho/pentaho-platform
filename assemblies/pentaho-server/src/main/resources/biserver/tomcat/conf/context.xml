@@ -30,6 +30,8 @@
       Enforce the strict SameSite cookie policy by default.
       Comment if this causes problems when using old style iframes to embed
       the application.
+      Note: embedding from another site also requires the Content-Security-Policy `frame-ancestors` to allow the
+      embedding origin (see `csp-additional-frame-ancestors` in `system.properties`).
     -->
     <CookieProcessor sameSiteCookies="strict" />
 
