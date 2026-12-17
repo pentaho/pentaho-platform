@@ -34,12 +34,14 @@
     <constructor-arg>
       <util:list>
         <sec:filter-chain pattern="/api/csrf/token"
-                          filters="ssrfGateFilter,
+                          filters="cspFilter,
+                                   ssrfGateFilter,
                                    csrfGateFilter,
                                    corsFilter" />
 
         <sec:filter-chain pattern="/webservices/**"
-                          filters="ssrfGateFilter,
+                          filters="cspFilter,
+                                   ssrfGateFilter,
                                    csrfGateFilter,
                                    corsFilter,
                                    securityContextHolderAwareRequestFilterForWS,
@@ -53,7 +55,8 @@
                                    filterInvocationInterceptorForWS" />
 
         <sec:filter-chain pattern="/api/repos/**"
-                          filters="ssrfGateFilter,
+                          filters="cspFilter,
+                                   ssrfGateFilter,
                                    csrfGateFilter,
                                    corsFilter,
                                    securityContextHolderAwareRequestFilterForWS,
@@ -69,7 +72,8 @@
                                    preFlightFilter" />
 
         <sec:filter-chain pattern="/api/**"
-                          filters="ssrfGateFilter,
+                          filters="cspFilter,
+                                   ssrfGateFilter,
                                    csrfGateFilter,
                                    corsFilter,
                                    securityContextHolderAwareRequestFilterForWS,
@@ -84,7 +88,8 @@
                                    filterInvocationInterceptorForWS" />
 
         <sec:filter-chain pattern="/plugin/reporting/api/jobs/**"
-                          filters="ssrfGateFilter,
+                          filters="cspFilter,
+                                   ssrfGateFilter,
                                    csrfGateFilter,
                                    corsFilter,
                                    securityContextHolderAwareRequestFilterForWS,
@@ -100,7 +105,8 @@
                                    preFlightFilter" />
 
         <sec:filter-chain pattern="/plugin/**"
-                          filters="ssrfGateFilter,
+                          filters="cspFilter,
+                                   ssrfGateFilter,
                                    csrfGateFilter,
                                    corsFilter,
                                    securityContextHolderAwareRequestFilterForWS,
@@ -115,7 +121,8 @@
                                    filterInvocationInterceptorForWS" />
 
         <sec:filter-chain pattern="/**"
-                          filters="ssrfGateFilter,
+                          filters="cspFilter,
+                                   ssrfGateFilter,
                                    csrfGateFilter,
                                    corsFilter,
                                    securityContextHolderAwareRequestFilter,
