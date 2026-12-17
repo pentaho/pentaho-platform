@@ -104,9 +104,7 @@
           </set>
         </entry>
         <!-- Always 'self', plus the optional comma-separated origins in `system.csp-additional-frame-ancestors`.
-             Overlaps the legacy `X-Frame-Options` header, still sent by the Tomcat filter: modern browsers
-             (Chrome, Edge, Firefox, Safari) ignore it when `frame-ancestors` is present, so the origins listed
-             here can embed Pentaho without disabling it. -->
+             Replaces the legacy `X-Frame-Options` header, which is disabled in `web.xml`. -->
         <entry key="frame-ancestors"
                value="#{T(org.springframework.util.StringUtils).tokenizeToStringArray('''self'',${system.csp-additional-frame-ancestors:}', ',')}" />
       </map>
