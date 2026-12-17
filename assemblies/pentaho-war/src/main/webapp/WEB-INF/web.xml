@@ -112,11 +112,18 @@
     <filter-class>org.pentaho.platform.web.http.filters.PentahoWebContextFilter</filter-class>
   </filter>
 
-  <!-- Clickjacking protection (PPP-5074): sends X-Frame-Options.
-       antiClickJackingOption selects the policy: SAMEORIGIN (default here) allows framing only by pages of
-       the same origin; DENY blocks all framing. Neither allows cross-origin framing.
-       Setting antiClickJackingEnabled to false removes the header and DISABLES clickjacking protection
-       entirely; only do so if cross-origin embedding is required and the risk is accepted. -->
+  <!-- Clickjacking protection (PPP-5074): the Tomcat HTTP Header Security Filter, which sent
+       `X-Frame-Options: SAMEORIGIN`, is disabled (this filter and its mapping below are commented out).
+       The same protection is now provided by the Content-Security-Policy `frame-ancestors` directive, set by the
+       CSP filter (PPP-6695, see `applicationContext-spring-security-csp.xml`): by default only pages of the same
+       origin (`'self'`) may frame Pentaho, which is what `X-Frame-Options: SAMEORIGIN` did.
+       `frame-ancestors` supersedes `X-Frame-Options` in every current browser, and it is more expressive: it can
+       list several trusted origins (`csp-additional-frame-ancestors` in `system.properties`), which
+       `X-Frame-Options` cannot (its `ALLOW-FROM` value is obsolete and ignored by modern browsers). Sending both
+       headers would be redundant, and would only matter for browsers too old to support CSP.
+       If CSP is turned off (`csp-enabled=false`), uncomment this filter and its mapping so that clickjacking
+       protection is not lost. -->
+  <!--
   <filter>
     <filter-name>HTTP Header Security Filter</filter-name>
     <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
@@ -142,13 +149,16 @@
     </init-param>
     <async-supported>true</async-supported>
   </filter>
+  -->
 
   <!-- insert additional filters -->
 
+  <!--
   <filter-mapping>
     <filter-name>HTTP Header Security Filter</filter-name>
     <url-pattern>/*</url-pattern>
   </filter-mapping>
+  -->
 
   <filter-mapping>
     <filter-name>Pentaho Path Decoding Filter</filter-name>
