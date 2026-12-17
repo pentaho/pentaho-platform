@@ -120,7 +120,7 @@ public class ImportDialog extends PromptDialogBox {
         cancelButton.setEnabled( true );
         ImportDialog.this.hide();
         String result = sce.getResults();
-        if ( result.length() > 5 ) {
+        if ( result != null && result.length() > 5 ) {
           HTML messageTextBox = null;
           // order matters here. second case is a substring of the first, so we have to check the longer one first.
           if ( result.contains( "INVALID_MIME_TYPE_PARTIAL" )  ) {
@@ -145,7 +145,7 @@ public class ImportDialog extends PromptDialogBox {
                     true,
                     Messages.getString( "ok" ) );
             messageDialogBox.center();
-          } else {
+          } else if ( new ImportLog( result ).hasMessages() ) {
             logWindow( result, Messages.getString( "importLogWindowTitle" ) );
           }
         }
