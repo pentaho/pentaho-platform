@@ -78,7 +78,7 @@ public class MetaStoreImportHandler implements IPlatformImportHandler {
       MetaStoreUtil.copy( tmpXmlMetaStore, metastore, bundle.overwriteInRepository() );
 
     } catch ( MetaStoreException e ) {
-      log.error( "Could not restore the MetaStore" );
+      log.error( "Could not restore the MetaStore", e );
       log.debug( "Error restoring the MetaStore", e );
     }
   }
