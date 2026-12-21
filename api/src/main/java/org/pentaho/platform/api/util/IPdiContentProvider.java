@@ -14,7 +14,6 @@
 
 package org.pentaho.platform.api.util;
 
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -47,33 +46,13 @@ public interface IPdiContentProvider {
   Map<String, String> getUserParameters( String kettleFilePath );
 
   /**
-   * lists variables for a given a ktr/kjb filePath, without user-set variables
+   * lists variables for a given a ktr/kjb filePath
    *
    * @param kettleFilePath
    *          ktr/kjb filePath
    * @return list of variables' name
-   * @deprecated Use {@link #getVariables(String, Map)}. This method stays for backward compatibility.
    */
-  @Deprecated
-  default Map<String, String> getVariables( String kettleFilePath ) {
-    return getVariables( kettleFilePath, Collections.emptyMap() );
-  }
-
-  /**
-   * lists variables for a given ktr/kjb filePath. The provider sets the user-set variables in the variable space
-   * before it loads the file, and again after it loads the file, because loading can override them. The caller
-   * does not apply them again.
-   * <p>
-   * The result maps each variable the file uses to its value. A user-set value replaces the value in the file.
-   * The provider ignores user-set variables with a blank name or value. The provider never applies
-   * {@code Internal.*} user-set variables, because Kettle sets them itself. The result can hold the current
-   * {@code Internal.*} values, unless the Kettle setting that hides Internal variables is on.
-   *
-   * @param kettleFilePath ktr/kjb filePath
-   * @param userSetVariables variables that the user set, or an empty map when the user set none
-   * @return map of variable names to values
-   */
-  Map<String, String> getVariables( String kettleFilePath, Map<String, String> userSetVariables );
+  Map<String, String> getVariables( String kettleFilePath );
 
   /**
    * lists user input parameters for a given FileObject
@@ -87,31 +66,13 @@ public interface IPdiContentProvider {
   }
 
   /**
-   * lists variables for a given ktr/kjb FileObject, without user-set variables
+   * lists variables for a given ktr/kjb FileObject
    *
    * @param fileObject
    *                   ktr/kjb FileObject
    * @return list of variables' name
-   * @deprecated Use {@link #getVariables(Object, Map)}. This method stays for backward compatibility.
    */
-  @Deprecated
   default Map<String, String> getVariables( Object fileObject ) {
-    return getVariables( fileObject, Collections.emptyMap() );
-  }
-
-  /**
-   * lists variables for a given ktr/kjb FileObject. The provider sets the user-set variables in the variable space
-   * before it loads the file, and again after it loads the file, because loading can override them. The caller
-   * does not apply them again. The result has the same content rules as {@link #getVariables(String, Map)}.
-   * <p>
-   * The default implementation returns an empty map. An empty map means that the provider does not support
-   * FileObject. It does not mean that the file has no variables.
-   *
-   * @param fileObject ktr/kjb FileObject
-   * @param userSetVariables variables that the user set, or an empty map when the user set none
-   * @return map of variable names to values; empty unless the provider supports FileObject
-   */
-  default Map<String, String> getVariables( Object fileObject, Map<String, String> userSetVariables ) {
     return new HashMap<>();
   }
 }
