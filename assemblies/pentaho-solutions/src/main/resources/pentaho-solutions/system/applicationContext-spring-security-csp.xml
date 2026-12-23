@@ -83,8 +83,6 @@
             <value>'self'</value>
             <value>data:</value>
             <value>fonts.gstatic.com</value>
-            <!-- Fonts used by CDA and CDE -->
-            <value>themes.googleusercontent.com</value>
           </set>
         </entry>
         <entry key="object-src">
@@ -106,31 +104,6 @@
              Replaces the legacy `X-Frame-Options` header, which is disabled in `web.xml`. -->
         <entry key="frame-ancestors"
                value="#{T(org.springframework.util.StringUtils).tokenizeToStringArray('''self'',${system.csp-additional-frame-ancestors:}', ',')}" />
-      </map>
-    </property>
-  </bean>
-
-  <!-- Modern UI (login page and app shell): stricter, without `'unsafe-eval'`. -->
-  <bean class="com.hitachivantara.security.web.impl.model.csp.CspRequestSetConfigurationPojo">
-    <pen:publish as-type="INTERFACES" />
-
-    <property name="name" value="modern-ui" />
-    <property name="parentName" value="root" />
-
-    <property name="requestMatcher">
-      <swm:or-request-matcher>
-        <swm:regex-request-matcher pattern="^/plugin/app-shell/content/.*" />
-        <swm:regex-request-matcher pattern="^/content/login/web/.*" />
-      </swm:or-request-matcher>
-    </property>
-
-    <property name="excludedDirectives">
-      <map>
-        <entry key="script-src">
-          <set>
-            <value>'unsafe-eval'</value>
-          </set>
-        </entry>
       </map>
     </property>
   </bean>
