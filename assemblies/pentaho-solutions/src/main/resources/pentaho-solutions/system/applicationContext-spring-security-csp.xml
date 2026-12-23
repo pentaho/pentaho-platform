@@ -162,13 +162,17 @@
     </property>
   </bean>
 
-  <!-- Aggregates all registered CSP request set configurations, from the system and plugins -->
+  <!-- Aggregates all registered CSP request set configurations and extensions, from the system and plugins -->
   <bean id="aggregatedCspConfiguration"
         class="com.hitachivantara.security.web.impl.model.csp.AggregatedRequestSetCspConfiguration">
     <pen:publish as-type="INTERFACES" />
 
     <property name="requestSetConfigurations">
       <pen:list class="com.hitachivantara.security.web.model.csp.CspRequestSetConfiguration" />
+    </property>
+
+    <property name="requestSetExtensions">
+      <pen:list class="com.hitachivantara.security.web.model.csp.CspRequestSetExtension" />
     </property>
   </bean>
 
